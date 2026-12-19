@@ -1,5 +1,7 @@
 # LiveLingo Mobile 1.6 — pobieranie APK
 
+**[Pobierz gotowy APK bezpośrednio z GitHub Releases](https://github.com/TomPoland2026/LiveLingo/releases/download/v1.6-android/LiveLingo_Mobile_1.6.apk).** Poniższe czynności są jedynie awaryjną alternatywą.
+
 Oryginalny podpisany plik APK ma 39 331 993 bajty (ok. 39,3 MB). Jest przechowywany w 4 częściach z powodu limitu przesyłania. Złożenie przywraca dokładnie te same bajty i podpis.
 
 ## Automatycznie na komputerze
