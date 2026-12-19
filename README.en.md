@@ -10,7 +10,7 @@ A speech translator for Android and Windows, with phrase-by-phrase subtitles, au
 - Android: local Vosk ASR and ML Kit translation models, microphone or permitted app playback capture, overlay/PiP. Windows: local Faster-Whisper ASR, microphone or WASAPI loopback, online text translation.
 
 ## Installation
-- Android 10+ (API 29): open [android/](android/) in Android Studio using JDK 17 and SDK 35, then build with the Gradle wrapper. Download speech/translation models, choose a pair and grant the necessary permissions. Self-signed builds might not update a previous installation.
+- Android 10+ (API 29): download the original signed APK using the [APK download guide](downloads/ANDROID_APK.md) or the [Android Studio ZIP](downloads/LiveLingo_Mobile_1.6_Android_Studio.zip). To build from source, open [android/](android/) in Android Studio using JDK 17 and SDK 35, then build with the Gradle wrapper. Download speech/translation models, choose a pair and grant the necessary permissions. Self-signed builds might not update a previous installation.
 - Windows 10/11 x64: download [LiveLingo_Windows_1.0.zip](downloads/LiveLingo_Windows_1.0.zip), extract everything and start `START.bat`. Python 3.12/dependencies and local ASR models may be downloaded on first run. Internet is required for translation on Windows.
 - Polish guides: [Android](android/README_PL.md) and [Windows](windows/PRZECZYTAJ_PL.txt).
 

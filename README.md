@@ -8,10 +8,10 @@
 
 | Platforma | Wersja | Pakiet |
 | --- | --- | --- |
-| Android 10+ (API 29) | 1.6 | [Projekt Android Studio](android/) |
+| Android 10+ (API 29) | 1.6 | [APK — instrukcja pobrania](downloads/ANDROID_APK.md) · [Kod ZIP](downloads/LiveLingo_Mobile_1.6_Android_Studio.zip) |
 | Windows 10/11 x64 | 1.0 | [LiveLingo_Windows_1.0.zip](downloads/LiveLingo_Windows_1.0.zip) |
 
-Windows: wypakuj ZIP i uruchom `START.bat`. Launcher może poprosić o zgodę na instalację Python 3.12 i zależności. Android: do własnej kompilacji otwórz folder `android/` w Android Studio z JDK 17 i SDK 35 albo uruchom `gradlew.bat assembleDebug`. Samodzielnie podpisane APK mogą nie aktualizować poprzednich instalacji.
+Windows: wypakuj ZIP i uruchom `START.bat`. Launcher może poprosić o zgodę na instalację Python 3.12 i zależności. Android: gotowy APK możesz odtworzyć bez zmiany podpisu według [instrukcji pobrania](downloads/ANDROID_APK.md). Do własnej kompilacji otwórz folder `android/` w Android Studio z JDK 17 i SDK 35 albo uruchom `gradlew.bat assembleDebug`. Samodzielnie podpisane APK mogą nie aktualizować poprzednich instalacji.
 
 ## Funkcje
 
