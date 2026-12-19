@@ -8,10 +8,15 @@
 
 | Platforma | Wersja | Pakiet |
 | --- | --- | --- |
-| Android 10+ (API 29) | 1.6 | [Pobierz APK 1.6](https://github.com/TomPoland2026/LiveLingo/releases/download/v1.6-android/LiveLingo_Mobile_1.6.apk) · [Kod ZIP](downloads/LiveLingo_Mobile_1.6_Android_Studio.zip) |
-| Windows 10/11 x64 | 1.0 | [LiveLingo_Windows_1.0.zip](downloads/LiveLingo_Windows_1.0.zip) |
+| Android 10+ (API 29) | 1.7 | [Wydanie 1.7 (APK po kompilacji)](https://github.com/TomPoland2026/LiveLingo/releases/tag/v1.7-android) · [Kod ZIP](downloads/LiveLingo_Mobile_1.7_Android_Studio.zip) |
+| Android — poprzednia wersja | 1.6 | [Pobierz APK 1.6](https://github.com/TomPoland2026/LiveLingo/releases/download/v1.6-android/LiveLingo_Mobile_1.6.apk) · [Kod ZIP](downloads/LiveLingo_Mobile_1.6_Android_Studio.zip) |
+| Windows 10/11 x64 | 1.1 | [LiveLingo_Windows_1.1.zip](downloads/LiveLingo_Windows_1.1.zip) |
 
 Windows: wypakuj ZIP i uruchom `START.bat`. Launcher może poprosić o zgodę na instalację Python 3.12 i zależności. Android: pobierz gotowy APK bezpośrednio z [Releases](https://github.com/TomPoland2026/LiveLingo/releases/tag/v1.6-android). Dostępna jest również [instrukcja awaryjnego odtworzenia APK](downloads/ANDROID_APK.md). Do własnej kompilacji otwórz folder `android/` w Android Studio z JDK 17 i SDK 35 albo uruchom `gradlew.bat assembleDebug`. Samodzielnie podpisane APK mogą nie aktualizować poprzednich instalacji.
+
+## Nowy interfejs 1.7 / 1.1
+
+Cztery zakładki Android (Na żywo, Języki, Ustawienia, Historia); Windows — trzy zakładki i większy podgląd tłumaczenia. Funkcje bez zmian. Android 1.7 ma nowy identyfikator i podpis testowy: instaluj obok 1.6, bez kasowania starej aplikacji. Pobierz ponownie modele i skonfiguruj uprawnienia; historia pozostaje w 1.6. Dalsza aktualizacja 1.7 wymaga tego samego podpisu. Nie testowano jeszcze na fizycznym telefonie ani na systemie Windows.
 
 ## Funkcje
 
