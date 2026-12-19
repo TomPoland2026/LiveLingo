@@ -1,7 +1,3 @@
-# Odświeżony interfejs — 1.7
-
-Zakładki: Na żywo, Języki, Ustawienia i Historia. Wersja instalowana obok 1.6 (nowy identyfikator pakietu, testowy podpis). Modele i ustawienia wymagają ponownego przygotowania.
-
 # LiveLingo 1.6 – Tłumacz rozmowy bez powtarzania (Android)
 
 Natywna aplikacja Android (Java), która rozpoznaje mowę lokalnie i wyświetla tłumaczone napisy jako pływającą nakładkę. Domyślnie: automatyczne wykrywanie angielskiego i polskiego → polski.

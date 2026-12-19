@@ -1,0 +1,21 @@
+name: Restore stable release recommendation
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/restore-stable-release.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mark UI refresh as experimental and stable release as latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release edit v1.7-android --prerelease --latest=false --title "LiveLingo 1.7 Android / 1.1 Windows (TEST)"
+          gh release edit v1.6-android --prerelease=false --latest
+          gh release view v1.7-android --json tagName,isPrerelease
+          gh release view v1.6-android --json tagName,isPrerelease

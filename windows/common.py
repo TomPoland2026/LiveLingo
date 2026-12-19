@@ -16,7 +16,7 @@ import tkinter as tk
 
 RATE = 16000
 FRAME = 1600
-BG="#0d1920"; PANEL="#172c34"; FIELD="#23404a"; BORDER="#385c65"; FG="#ecfff9"; MUTED="#b5cdc8"; ACCENT="#78e7bb"; DARK="#112d25"; ERROR="#ffb5a7"
+BG="#101820"; PANEL="#182632"; FIELD="#203542"; BORDER="#304854"; FG="#e9f2f6"; MUTED="#a2bac5"; ACCENT="#75e0df"; DARK="#0d282c"; ERROR="#ffb5a7"
 LANGUAGES={"pl":"Polski","en":"Angielski","es":"Hiszpański","de":"Niemiecki","fr":"Francuski","it":"Włoski","pt":"Portugalski","uk":"Ukraiński","ru":"Rosyjski","cs":"Czeski","sk":"Słowacki","nl":"Niderlandzki","sv":"Szwedzki","da":"Duński","no":"Norweski","fi":"Fiński","tr":"Turecki","ja":"Japoński","zh":"Chiński","ko":"Koreański","ar":"Arabski"}
 def normalize(text):
     return re.sub(r"[^\w]+"," ",''.join(c for c in unicodedata.normalize("NFD",str(text).lower().replace("ł","l")) if unicodedata.category(c)!="Mn"),flags=re.UNICODE).strip()
@@ -47,23 +47,23 @@ def atomic_json(path,values):
     temp.write_text(json.dumps(values,ensure_ascii=False,indent=2),encoding="utf-8");temp.replace(path)
 
 def rich_style(root):
-    root.configure(bg=BG);root.option_add("*Font",("Segoe UI",11));root.option_add("*TCombobox*Listbox.background",FIELD);root.option_add("*TCombobox*Listbox.foreground",FG)
+    root.configure(bg=BG);root.option_add("*Font",("Segoe UI",10));root.option_add("*TCombobox*Listbox.background",FIELD);root.option_add("*TCombobox*Listbox.foreground",FG)
     style=ttk.Style(root);style.theme_use("clam")
-    style.configure(".",background=BG,foreground=FG,font=("Segoe UI",11),bordercolor=BORDER,lightcolor=BORDER,darkcolor=BORDER)
+    style.configure(".",background=BG,foreground=FG,font=("Segoe UI",10),bordercolor=BORDER,lightcolor=BORDER,darkcolor=BORDER)
     style.configure("TFrame",background=BG)
     style.configure("Panel.TFrame",background=PANEL)
     style.configure("TLabel",background=BG,foreground=FG)
     style.configure("Panel.TLabel",background=PANEL,foreground=FG)
     style.configure("Muted.TLabel",background=BG,foreground=MUTED,font=("Segoe UI",9))
     style.configure("PanelMuted.TLabel",background=PANEL,foreground=MUTED,font=("Segoe UI",9))
-    style.configure("Header.TLabel",font=("Segoe UI",25,"bold"),foreground=ACCENT,background=BG)
+    style.configure("Header.TLabel",font=("Segoe UI",22,"bold"),foreground=ACCENT,background=BG)
     style.configure("Title.TLabel",font=("Segoe UI",13,"bold"),foreground=FG,background=BG)
-    style.configure("PanelTitle.TLabel",font=("Segoe UI",15,"bold"),foreground=FG,background=PANEL)
+    style.configure("PanelTitle.TLabel",font=("Segoe UI",12,"bold"),foreground=FG,background=PANEL)
     style.configure("TButton",background=FIELD,foreground=FG,borderwidth=1,padding=(11,8))
     style.map("TButton",background=[("active",BORDER),("disabled",PANEL)],foreground=[("disabled",MUTED)])
     style.configure("Accent.TButton",background=ACCENT,foreground=DARK,borderwidth=0,font=("Segoe UI",10,"bold"),padding=(13,9))
-    style.map("Accent.TButton",background=[("active",FG),("disabled",FIELD)],foreground=[("disabled",MUTED)])
-    style.configure("TEntry",fieldbackground=FIELD,foreground=FG,insertcolor=FG,padding=10,bordercolor=BORDER)
+    style.map("Accent.TButton",background=[("active","#9decea"),("disabled",FIELD)],foreground=[("disabled",MUTED)])
+    style.configure("TEntry",fieldbackground=FIELD,foreground=FG,insertcolor=FG,padding=7,bordercolor=BORDER)
     style.configure("TCombobox",fieldbackground=FIELD,background=FIELD,foreground=FG,padding=5,arrowcolor=FG)
     style.map("TCombobox",fieldbackground=[("readonly",FIELD)],foreground=[("readonly",FG)],selectbackground=[("readonly",FIELD)],selectforeground=[("readonly",FG)])
     style.configure("TCheckbutton",background=BG,foreground=FG,indicatorcolor=FIELD,padding=3)
@@ -73,8 +73,8 @@ def rich_style(root):
     style.configure("TLabelframe",background=BG,foreground=FG,bordercolor=BORDER)
     style.configure("TLabelframe.Label",background=BG,foreground=MUTED)
     style.configure("TNotebook",background=BG,borderwidth=0)
-    style.configure("TNotebook.Tab",background=FIELD,foreground=FG,padding=(22,11),font=("Segoe UI",11,"bold"))
-    style.map("TNotebook.Tab",background=[("selected",ACCENT),("active",BORDER)],foreground=[("selected",DARK)])
+    style.configure("TNotebook.Tab",background=FIELD,foreground=FG,padding=(13,8))
+    style.map("TNotebook.Tab",background=[("selected",PANEL)],foreground=[("selected",ACCENT)])
     return style
 
 def text_widget(parent, **kw):
