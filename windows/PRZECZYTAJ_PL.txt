@@ -1,0 +1,71 @@
+LIVELINGO — Windows 1.0
+======================
+
+Wymagania: Windows 10/11 x64, mikrofon lub urządzenie odtwarzające audio,
+Internet przy pierwszym uruchomieniu oraz do automatycznego tłumaczenia.
+Rozpoznawanie mowy działa lokalnie przez wielojęzyczny Faster-Whisper.
+
+URUCHOMIENIE
+1. Wypakuj CAŁE archiwum ZIP do folderu (np. Dokumenty\LiveLingo).
+2. Kliknij START.bat. Launcher użyje Python 3.12 x64 z Tkinter lub poprosi o zgodę na
+   pobranie oficjalnego podpisanego instalatora. Biblioteki z PyPI zainstalują się
+   w lokalnym osobnym środowisku. Pierwsze uruchomienie może potrwać kilka minut.
+3. Wybierz parę języków, np. angielski i polski. Włącz automatyczne wykrywanie, aby
+   aplikacja wykrywała, która strona rozmawia i zmieniała kierunek tłumaczenia.
+4. Wybierz „Mikrofon” albo „Dźwięk komputera (WASAPI)” — używany jest domyślny
+   głośnik Windows. Kliknij Rozpocznij.
+5. Przy pierwszym użyciu wybranego modelu pobierze się lokalny model ASR:
+   tiny (~75 MB, szybki), base (~150 MB, zalecany), small (~470 MB, dokładniejszy).
+   Model działa na CPU w int8; nie trzeba CUDA ani karty NVIDIA.
+6. „Pokaż napisy na ekranie” otwiera okno, które możesz przeciągnąć/resizować.
+   Opcja zawsze na wierzchu pozwala widzieć je nad innymi programami, np. filmem.
+7. Suwaki wzmocnienia, czułości, długości pauzy i fraz pomagają regulować segmentację.
+   Zmiana modelu lub źródła audio zacznie działać od kolejnego uruchomienia nasłuchu.
+8. „Czytaj tylko tłumaczenie” nie czyta języka wejściowego. Dostosuj głośność.
+   Wymagany jest odpowiedni lokalny głos SAPI Windows.
+9. Zatrzymaj nasłuch i wybierz Zapisz SRT lub Zapisz tekst. Zapis SRT zawiera czasy
+   wejściowych segmentów i tłumaczenie, opcjonalnie też oryginał. Możesz także
+   tłumaczyć ręcznie wpisany tekst po zatrzymaniu mikrofonu.
+
+WAZNE
+• To tłumaczenie na żywo frazami: nie słowo w słowo. Opóźnienie zależy od długości
+  frazy, szybkości CPU, modelu i połączenia z usługą tłumaczenia. Gdy przetwarzanie
+  nie nadąża, wybierz tiny lub krótsze frazy. Automatyczna detekcja krótkich
+  wypowiedzi może się pomylić; dostępny jest wybór ręczny.
+• Rozpoznawanie i detekcja języka są lokalne. Do tłumaczenia wysyłany jest WYŁĄCZNIE
+  transkrybowany tekst do publicznych usług Google Translate/MyMemory, bez nagrań,
+  bez płatnego klucza API. Te usługi mogą okresowo nie działać lub mieć limity.
+  Gdy tłumaczenie jest niedostępne, zobaczysz tekst oryginalny.
+• W trybie dwukierunkowym jeśli wykryty język jest językiem docelowym, tłumaczy
+  do pierwszego języka; w przeciwnym razie do drugiego. Dostępnych 21 języków:
+  polski, angielski, hiszpański, niemiecki, francuski, włoski, portugalski,
+  ukraiński, rosyjski, czeski, słowacki, niderlandzki, szwedzki, duński, norweski,
+  fiński, turecki, japoński, chiński, koreański i arabski.
+• Przechwytywanie dźwięku komputera jest WASAPI loopback, zależne od sterowników.
+  Jeżeli nie działa, użyj mikrofonu lub urządzenia „Stereo Mix”, jeśli jest
+  dostępne. W ustawieniach Windows zezwól aplikacjom klasycznym na mikrofon.
+• Podczas lektora wewnętrzny nasłuch jest wstrzymany, żeby aplikacja nie
+  tłumaczyła własnego głosu. Przy dźwięku systemowym możesz wtedy utracić
+  część mowy źródłowej; zalecane wyłączenie lektora przy filmach i użycie napisów.
+  W rozmowach mikrofonowych odczekaj, aż lektor skończy; przydatne są słuchawki.
+• Dla lektora dodaj odpowiednie klasyczne głosy SAPI w Windows → Czas i język →
+  Mowa. Nie wszystkie głosy/naturalne głosy Windows są udostępniane SAPI.
+• Okno napisów jest zwykłym oknem topmost — nie gwarantuje działania nad grą
+  w ekskluzywnym trybie pełnoekranowym ani na bezpiecznym ekranie Windows.
+• Ustawienia i modele: %LOCALAPPDATA%\TorsteinApps\LiveLingo. Dźwięk nie jest
+  nagrywany do pliku; transkrypcja jest dostępna do ręcznego eksportu.
+
+Jeśli START.bat nie może zainstalować Pythona, zainstaluj ręcznie Python 3.12 x64
+z Tcl/Tk i pip z python.org, następnie uruchom START.bat ponownie. W razie błędu DLL
+pobierz aktualny Microsoft Visual C++ Redistributable x64 z witryny Microsoft.
+Można również uruchomić kod przez python -m pip install -r requirements.txt
+i python app.py w Python 3.12.
+
+TESTY
+Sprawdzono składnię oraz testy funkcjonalne Python: wybór kierunku, SRT, segmentacja,
+ustawienia, obsługa tłumaczenia. Sprawdzono publiczne tłumaczenie tekstu EN→PL
+w środowisku wykonawczym. Nie testowano na fizycznym Windows, sprzęcie audio ani
+pełnego toru Whisper/loopback/TTS i nie potwierdzono grafiki w headless Linux.
+To wersja 1.0 do sprawdzenia na Twoim sprzęcie, nie pojedynczy plik EXE.
+
+Źródła aplikacji są w ZIP. Testy: python tests/test_core.py.

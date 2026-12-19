@@ -1,0 +1,6 @@
+faster-whisper==1.1.1
+numpy==1.26.4
+sounddevice==0.5.2
+soundcard==0.4.4
+pyttsx3==2.98
+requests==2.32.5

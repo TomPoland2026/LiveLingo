@@ -1,0 +1,28 @@
+# Android / Gradle
+.gradle/
+.idea/
+**/build/
+local.properties
+*.iml
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.idsig
+keystore.properties
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+# Local secrets and user data
+.env
+.env.*
+!.env.example
+*.log
+models/
+history.json
+settings.json
+.DS_Store
+Thumbs.db
