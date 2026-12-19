@@ -1,3 +1,7 @@
+# Wersja próbna wyglądu na bazie 1.6
+
+Tylko kolory, obramowania i czytelność. Układ i funkcje bez zmian. [Pobierz pakiet próbny po kompilacji](https://github.com/TomPoland2026/LiveLingo/releases/tag/v1.6.1-ui-preview). Instalacja Android obok 1.6, z ponownym pobraniem modeli i uprawnieniami. [Wersja stabilna](https://github.com/TomPoland2026/LiveLingo/releases/tag/v1.6-android).
+
 # LiveLingo
 
 > **Wersja stabilna (zalecana): Android 1.6 / Windows 1.0.** [Pobierz sprawdzone wydanie](https://github.com/TomPoland2026/LiveLingo/releases/tag/v1.6-android).

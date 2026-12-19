@@ -1,3 +1,9 @@
+# Wariant odświeżonego wyglądu
+
+Wersja próbna wyglądu na bazie stabilnego wydania. Zmiany ograniczone do kolorów, obramowania i czytelności tekstu. Układ i funkcje bez zmian.
+
+APK z wydania testowego kompilowany z -PuiPreview: oddzielna instalacja obok 1.6; modele, historia i uprawnienia nie są współdzielone.
+
 # LiveLingo 1.6 – Tłumacz rozmowy bez powtarzania (Android)
 
 Natywna aplikacja Android (Java), która rozpoznaje mowę lokalnie i wyświetla tłumaczone napisy jako pływającą nakładkę. Domyślnie: automatyczne wykrywanie angielskiego i polskiego → polski.

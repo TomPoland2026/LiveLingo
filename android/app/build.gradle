@@ -3,11 +3,12 @@ android {
     namespace 'pl.livelingo.mobile'
     compileSdk 35
     defaultConfig {
-        applicationId 'pl.livelingo.auto14'
+        applicationId (project.hasProperty('uiPreview') ? 'pl.livelingo.auto14.style' : 'pl.livelingo.auto14')
+        manifestPlaceholders = [appLabel: project.hasProperty('uiPreview') ? 'LiveLingo 1.6.1 TEST' : 'LiveLingo Auto14']
         minSdk 29
         targetSdk 35
-        versionCode 7
-        versionName '1.6'
+        versionCode 9
+        versionName '1.6.1'
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

@@ -1,3 +1,7 @@
+# Appearance-only preview (stable 1.6 base)
+
+Only display colors, borders and visual typography changed; no new tabs, listeners or functionality. APK is a separate preview installation. [Stable release](https://github.com/TomPoland2026/LiveLingo/releases/tag/v1.6-android).
+
 # LiveLingo — live speech translation and captions
 
 > **Recommended stable version: Android 1.6 / Windows 1.0.** [Download stable release](https://github.com/TomPoland2026/LiveLingo/releases/tag/v1.6-android).

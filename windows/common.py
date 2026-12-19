@@ -16,7 +16,7 @@ import tkinter as tk
 
 RATE = 16000
 FRAME = 1600
-BG="#101820"; PANEL="#182632"; FIELD="#203542"; BORDER="#304854"; FG="#e9f2f6"; MUTED="#a2bac5"; ACCENT="#75e0df"; DARK="#0d282c"; ERROR="#ffb5a7"
+BG="#102024"; PANEL="#1b3439"; FIELD="#2c4850"; BORDER="#527872"; FG="#f3fffb"; MUTED="#c2dcd5"; ACCENT="#83e8ba"; DARK="#122c27"; ERROR="#ffb5a7"
 LANGUAGES={"pl":"Polski","en":"Angielski","es":"Hiszpański","de":"Niemiecki","fr":"Francuski","it":"Włoski","pt":"Portugalski","uk":"Ukraiński","ru":"Rosyjski","cs":"Czeski","sk":"Słowacki","nl":"Niderlandzki","sv":"Szwedzki","da":"Duński","no":"Norweski","fi":"Fiński","tr":"Turecki","ja":"Japoński","zh":"Chiński","ko":"Koreański","ar":"Arabski"}
 def normalize(text):
     return re.sub(r"[^\w]+"," ",''.join(c for c in unicodedata.normalize("NFD",str(text).lower().replace("ł","l")) if unicodedata.category(c)!="Mn"),flags=re.UNICODE).strip()
@@ -54,15 +54,15 @@ def rich_style(root):
     style.configure("Panel.TFrame",background=PANEL)
     style.configure("TLabel",background=BG,foreground=FG)
     style.configure("Panel.TLabel",background=PANEL,foreground=FG)
-    style.configure("Muted.TLabel",background=BG,foreground=MUTED,font=("Segoe UI",9))
-    style.configure("PanelMuted.TLabel",background=PANEL,foreground=MUTED,font=("Segoe UI",9))
-    style.configure("Header.TLabel",font=("Segoe UI",22,"bold"),foreground=ACCENT,background=BG)
+    style.configure("Muted.TLabel",background=BG,foreground=MUTED,font=("Segoe UI",10))
+    style.configure("PanelMuted.TLabel",background=PANEL,foreground=MUTED,font=("Segoe UI",10))
+    style.configure("Header.TLabel",font=("Segoe UI",23,"bold"),foreground=ACCENT,background=BG)
     style.configure("Title.TLabel",font=("Segoe UI",13,"bold"),foreground=FG,background=BG)
     style.configure("PanelTitle.TLabel",font=("Segoe UI",12,"bold"),foreground=FG,background=PANEL)
     style.configure("TButton",background=FIELD,foreground=FG,borderwidth=1,padding=(11,8))
     style.map("TButton",background=[("active",BORDER),("disabled",PANEL)],foreground=[("disabled",MUTED)])
     style.configure("Accent.TButton",background=ACCENT,foreground=DARK,borderwidth=0,font=("Segoe UI",10,"bold"),padding=(13,9))
-    style.map("Accent.TButton",background=[("active","#9decea"),("disabled",FIELD)],foreground=[("disabled",MUTED)])
+    style.map("Accent.TButton",background=[("active","#b3f5d6"),("disabled",FIELD)],foreground=[("disabled",MUTED)])
     style.configure("TEntry",fieldbackground=FIELD,foreground=FG,insertcolor=FG,padding=7,bordercolor=BORDER)
     style.configure("TCombobox",fieldbackground=FIELD,background=FIELD,foreground=FG,padding=5,arrowcolor=FG)
     style.map("TCombobox",fieldbackground=[("readonly",FIELD)],foreground=[("readonly",FG)],selectbackground=[("readonly",FIELD)],selectforeground=[("readonly",FG)])

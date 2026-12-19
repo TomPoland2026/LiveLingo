@@ -1,0 +1,37 @@
+name: Build LiveLingo appearance-only preview
+on:
+  push:
+    branches: ['style-only-1.6.1']
+    paths: ['.github/workflows/publish-style-1.6.1.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Assemble separate preview APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug -PuiPreview
+      - name: Verify and package
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk downloads/LiveLingo_Mobile_1.6.1.apk
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs downloads/LiveLingo_Mobile_1.6.1.apk
+          cd downloads
+          sha256sum LiveLingo_Mobile_1.6.1.apk LiveLingo_Mobile_1.6.1_Android_Studio.zip LiveLingo_Windows_1.0.1.zip > SHA256SUMS-1.6.1.txt
+      - name: Publish optional preview (not latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v1.6.1-ui-preview >/dev/null 2>&1; then echo "Release already exists"; exit 0; fi
+          gh release create v1.6.1-ui-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "LiveLingo 1.6.1 / Windows 1.0.1 - tylko wygląd (TEST)" --notes "Baza: stabilne 1.6 i 1.0. Wyłącznie wygląd, bez przebudowy interfejsu i bez zmian funkcji. Android z oddzielnym ID i testowym podpisem; instaluj obok stabilnej wersji, pobierz modele i nadaj uprawnienia. Nie jest to wydanie domyślne." downloads/LiveLingo_Mobile_1.6.1.apk downloads/LiveLingo_Mobile_1.6.1_Android_Studio.zip downloads/LiveLingo_Windows_1.0.1.zip downloads/SHA256SUMS-1.6.1.txt

@@ -1,3 +1,5 @@
+Wersja wyglądu 1.0.1: oryginalny układ 1.0, nowa kolorystyka i czytelniejsze nagłówki. Wszystkie funkcje zachowano.
+
 LIVELINGO — Windows 1.0
 ======================
 
