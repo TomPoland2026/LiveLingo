@@ -1,3 +1,12 @@
+LIVE LINGO 1.6 – ANTY-PĘTLA LEKTORA
+W ustawieniach dźwięku domyślnie zaznaczone jest „Nie czytaj powtórzeń (anty-pętla)”.
+Lektor czyta identyczny fragment raz i nie powtarza go przy ciągłym zapętleniu.
+Ignoruje różnice wielkości liter i znaków interpunkcyjnych. Krótkie zapętlone frazy rozpoznaje przez 10 s, dłuższe przez 30 s; każde wykryte powtórzenie odnawia ten czas.
+Po dłuższej przerwie lub po nowej krótkiej wypowiedzi odczyt może wrócić. Filtr wykrywa też wielokrotnie powielony fragment w jednym napisie i dokładny powrót własnego tłumaczenia w przeciwnym kierunku.
+Napisy, historia, eksport SRT i TXT zachowują pełną treść. Filtr nie zmienia ręcznego tłumaczenia ani testu lektora.
+Jeśli celowo powtarzasz zdania, możesz wyłączyć anty-pętlę w ustawieniach.
+Obsługa dźwięku komputera z ciągłym lektorem nadal wymaga Windows 11.
+
 LIVE LINGO 1.5 – NAPRAWA LEKTORA DŹWIĘKU KOMPUTERA
 1. Rozpakuj CAŁY nowy ZIP do osobnego folderu (moduł native/LiveLingoAudio.exe jest wymagany).
 2. Uruchom START.bat. Wybierz Dźwięk komputera (WASAPI) i Ciągły (płynna rozmowa).

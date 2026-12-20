@@ -4,7 +4,7 @@ import hashlib,subprocess,zipfile
 root=Path(__file__).resolve().parents[2]
 windows=root/"windows"
 target=root/"downloads";target.mkdir(exist_ok=True)
-zip_path=target/"LiveLingo_Windows_1.5_Continuous_Voice.zip"
+zip_path=target/"LiveLingo_Windows_1.6_Anti_Repeat.zip"
 paths=subprocess.check_output(["git","-C",str(root),"ls-files","-z","windows"],text=True).split("\0")
 with zipfile.ZipFile(zip_path,"w",compression=zipfile.ZIP_DEFLATED) as z:
     for rel in filter(None,paths):
@@ -17,5 +17,5 @@ with zipfile.ZipFile(zip_path) as z:
     assert z.testzip() is None
     assert "native/LiveLingoAudio.exe" in z.namelist() and "START.bat" in z.namelist()
 sha=hashlib.sha256(zip_path.read_bytes()).hexdigest()
-(target/"SHA256SUMS-LiveLingo-1.5.txt").write_text(f"{sha}  {zip_path.name}\n",encoding="ascii")
+(target/"SHA256SUMS-LiveLingo-1.6.txt").write_text(f"{sha}  {zip_path.name}\n",encoding="ascii")
 print(zip_path,sha,flush=True)

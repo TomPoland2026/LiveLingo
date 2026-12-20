@@ -9,6 +9,7 @@ from lingo import route,make_srt
 from subtitle_tools import SubtitleTools
 from offline_translation import TranslationEngine,ONLINE,OFFLINE,MODES
 from fast_speech import SpeechPipeline,phrase_limits,guard_voice,TURBO,CLASSIC,CONTINUOUS,SPEEDS,continuous,continuous_voice_allowed,read_allowed,isolated_system_audio
+from repeat_filter import VoiceRepeatFilter
 
 ROOT=data_dir("LiveLingo")
 MODEL_ROOT=ROOT/"models"
@@ -43,7 +44,7 @@ class CaptionWindow:
 
 class LiveSession:
     def __init__(self,app,config):
-        self.app=app;self.c=config;self.stop_event=threading.Event();self.paused=threading.Event();self.capture=None;self.epoch=0;self.started=time.monotonic();self.dropped_audio=0;self.dropped_text=0;self.queued_voice=0
+        self.app=app;self.c=config;self.stop_event=threading.Event();self.paused=threading.Event();self.capture=None;self.epoch=0;self.started=time.monotonic();self.dropped_audio=0;self.dropped_text=0;self.queued_voice=0;self.repeat_filter=VoiceRepeatFilter()
     def emit(self,fn,*args):self.app.bus.post(fn,self,*args)
     def report(self,txt):self.emit(self.app.session_status,txt)
     def start(self):worker(self.run)
@@ -166,9 +167,9 @@ class LiveSession:
 
 class LiveLingo:
     def __init__(self,root):
-        self.root=root;root.title("LiveLingo 1.5 • Windows — ciągły lektor");root.geometry("1050x735");root.minsize(820,570);rich_style(root)
-        self.settings=Settings(ROOT/"settings.json",{"source":"en","target":"pl","auto":True,"read":True,"volume":.95,"font":24,"topmost":True,"show_original":True,"source_input":"Mikrofon","device_label":"Domyślny mikrofon","gain":2.5,"sensitivity":85,"model":"base","silence":.7,"segment":7,"translation_mode":ONLINE,"speed_profile":TURBO,"headphones":False,"speech_rate":225})
-        self.bus=UiBus(root);self.voice_notice=tk.StringVar(value="");self.speaker=Speaker(self.bus,self.tts_error);self.session=None;self.model=None;self.model_kind=None;self.model_lock=threading.Lock();self.asr_lock=threading.Lock();self.closing=False;self.overlay=None;self.rows=[];self.v={};self.devices=[];self.language_lock=threading.Lock();self.language_cache={};self.manual_busy=False;self.speaking=False
+        self.root=root;root.title("LiveLingo 1.6 • Windows — lektor bez powtórzeń");root.geometry("1050x735");root.minsize(820,570);rich_style(root)
+        self.settings=Settings(ROOT/"settings.json",{"source":"en","target":"pl","auto":True,"read":True,"volume":.95,"font":24,"topmost":True,"show_original":True,"source_input":"Mikrofon","device_label":"Domyślny mikrofon","gain":2.5,"sensitivity":85,"model":"base","silence":.7,"segment":7,"translation_mode":ONLINE,"speed_profile":TURBO,"headphones":False,"speech_rate":225,"suppress_repeats":True})
+        self.bus=UiBus(root);self.voice_notice=tk.StringVar(value="");self.repeat_notice=tk.StringVar(value="");self.speaker=Speaker(self.bus,self.tts_error);self.session=None;self.model=None;self.model_kind=None;self.model_lock=threading.Lock();self.asr_lock=threading.Lock();self.closing=False;self.overlay=None;self.rows=[];self.v={};self.devices=[];self.language_lock=threading.Lock();self.language_cache={};self.manual_busy=False;self.speaking=False
         self.translation=TranslationEngine();self.preparing=None
         if self.settings.values.get("speed_profile") not in SPEEDS:self.settings.values["speed_profile"]=TURBO
         if self.settings.values.get("translation_mode") not in MODES:self.settings.values["translation_mode"]=ONLINE
@@ -248,6 +249,8 @@ class LiveLingo:
         slider("segment",3,12,lambda x:f"Maksymalna fraza: {x:.0f} s")
         label("Lektor i napisy")
         ttk.Checkbutton(p,text="Czytaj tylko tłumaczenie",variable=self.var("read",tk.BooleanVar),command=self.update_language).pack(anchor="w")
+        ttk.Checkbutton(p,text="Nie czytaj powtórzeń (anty-pętla)",variable=self.var("suppress_repeats",tk.BooleanVar),command=self.update_language).pack(anchor="w")
+        ttk.Label(p,textvariable=self.repeat_notice,style="Muted.TLabel",wraplength=240).pack(anchor="w",pady=2)
         ttk.Button(p,text="Test głosu docelowego",command=self.test_voice).pack(fill="x",pady=(4,0))
         slider("volume",0,1,lambda x:f"Głośność: {round(x*100)}%")
         slider("speech_rate",140,260,lambda x:f"Tempo lektora: {round(x)} słów/min")
@@ -335,7 +338,7 @@ class LiveLingo:
             if os.name!="nt" or __import__("sys").getwindowsversion().build<20348:
                 messagebox.showwarning("Tryb ciągły","Izolowany dźwięk komputera wymaga Windows 11. Na tym systemie wybierz Turbo lub Klasyczny.");return
             if not HELPER.is_file():
-                messagebox.showerror("Brak modułu audio","Pobierz pełny pakiet LiveLingo 1.5, który zawiera native/LiveLingoAudio.exe.");return
+                messagebox.showerror("Brak modułu audio","Pobierz pełny pakiet LiveLingo 1.6, który zawiera native/LiveLingoAudio.exe.");return
         if not continuous(c) and c["source_input"]=="Dźwięk komputera (WASAPI)" and c["read"]:
             if not messagebox.askyesno("Dźwięk komputera","Podczas czytania tłumaczenia nasłuch zostanie wstrzymany, aby lektor nie tłumaczył sam siebie. Część dźwięku źródłowego może zostać pominięta. Kontynuować?"):return
         if c["translation_mode"]==OFFLINE:
@@ -345,7 +348,7 @@ class LiveLingo:
         if c["translation_mode"]==ONLINE and (not model_cached or self.model_kind!=c["model"]) and not messagebox.askyesno("Model mowy","Przy pierwszym użyciu modelu może nastąpić pobranie plików (tiny ok. 75 MB, base ok. 150 MB, small ok. 470 MB). Rozpoznawanie działa lokalnie; do tłumaczenia wysyłany jest tekst. Kontynuować?"):return
         if c["source_input"]=="Mikrofon" and c["read"] and c["headphones"]:
             if not messagebox.askyesno("Ciągły nasłuch","Używaj słuchawek, aby mikrofon nie słyszał lektora. W przeciwnym razie może tłumaczyć własny głos. Kontynuować?"):return
-        self.update_language();self.session=LiveSession(self,c);self.start_btn.state(["disabled"]);self.mode_combo.configure(state="disabled");self.session.start()
+        self.repeat_notice.set("");self.update_language();self.session=LiveSession(self,c);self.start_btn.state(["disabled"]);self.mode_combo.configure(state="disabled");self.session.start()
     def stop(self):
         if self.session:
             s=self.session;s.stop();self.session=None
@@ -385,17 +388,30 @@ class LiveLingo:
         else:offset=max((r["end"] for r in self.rows),default=-.2)+.2
         row={"start":max(0,start)+offset,"end":max(start+.2,end)+offset,"source":source,"target":target,"original":original,"translated":translated}
         self.rows.append(row);self.log.configure(state="normal");self.log.insert("end",time.strftime("%H:%M:%S")+"  "+source.upper()+" → "+target.upper()+"\n","time");self.log.insert("end",original+"\n");self.log.insert("end",(translated or "[Tłumaczenie niedostępne]")+"\n\n","translated");self.log.configure(state="disabled");self.log.see("end")
+        voice_text=translated;decision=None
+        if s is not None and translated and read_allowed(s.c,c):
+            if c.get("suppress_repeats",True):
+                decision=s.repeat_filter.check(original,translated,source,target,end,detect_echo=isolated_system_audio(s.c))
+                voice_text=decision.text
+                if decision.reason in ("repeat","echo"):
+                    info=f"Anty-pętla: pominięto {s.repeat_filter.skipped} powtórzeń lektora."
+                    self.repeat_notice.set(info);self.status.set(info)
+                    if s.paused.is_set() and not self.speaking:s.resume()
+                    return
+                if decision.trimmed:self.repeat_notice.set("Anty-pętla: skrócono powtarzający się fragment.")
+            else:s.repeat_filter.clear()
         if s is not None and continuous(s.c):
-            if translated and read_allowed(s.c,c):
+            if voice_text and read_allowed(s.c,c):
                 def spoken():
                     if self.session is s:
                         s.queued_voice=max(0,s.queued_voice-1)
                         self.status.set(f"Tryb ciągły • lektor w kolejce: {s.queued_voice}" if s.queued_voice else "Tryb ciągły • nasłuchuję")
-                if self.speaker.say(translated,target,c["volume"],rate=min(260,c["speech_rate"]+min(35,5*s.queued_voice)),done=spoken,ordered=True,isolated=isolated_system_audio(s.c)):
+                if self.speaker.say(voice_text,target,c["volume"],rate=min(260,c["speech_rate"]+min(35,5*s.queued_voice)),done=spoken,ordered=True,isolated=isolated_system_audio(s.c)):
+                    if decision:s.repeat_filter.accepted(decision)
                     s.queued_voice+=1;self.status.set(f"Tryb ciągły • lektor w kolejce: {s.queued_voice}")
                 else:self.status.set("Lektor nie nadąża. Tłumaczenie pozostaje w historii.")
             elif not error:self.status.set("Tryb ciągły • napisy bez pauz")
-        elif translated and c["read"]:
+        elif voice_text and c["read"]:
             self.speaking=True
             if s and s.should_guard():s.pause()
             self.status.set("Czytam tłumaczenie…")
@@ -404,7 +420,9 @@ class LiveLingo:
                 if s and self.session is s:
                     self.root.after(180,lambda:s.resume() if self.session is s and not self.speaking else None);self.status.set("Nasłuchuję…")
                 elif not s:self.status.set("Tłumaczenie gotowe.")
-            self.speaker.say(translated,target,c["volume"],rate=c["speech_rate"],done=resume)
+            if self.speaker.say(voice_text,target,c["volume"],rate=c["speech_rate"],done=resume):
+                if decision:s.repeat_filter.accepted(decision)
+            else:resume()
         elif s and self.session is s and s.paused.is_set() and not self.speaking:s.resume()
         if error:self.status.set("Brak tłumaczenia; oryginalny tekst zachowany. Sprawdź model lub połączenie w trybie online.")
     def test_voice(self):
