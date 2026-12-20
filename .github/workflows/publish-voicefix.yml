@@ -1,0 +1,68 @@
+name: LiveLingo Windows Continuous Voice
+on:
+  push:
+    branches: [livelingo-continuous-voice-preview-1.5]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/publish-voicefix.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    permissions:
+      contents: write
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Build native Windows process loopback relay
+        shell: cmd
+        working-directory: windows/native
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%i"
+          if not defined VSROOT exit /b 1
+          call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /EHsc /std:c++17 /O2 /MT /D_WIN32_WINNT=0x0A00 /Fe:LiveLingoAudio.exe LiveLingoAudio.cpp mmdevapi.lib ole32.lib
+          if errorlevel 1 exit /b 1
+          LiveLingoAudio.exe --version
+          if errorlevel 1 exit /b 1
+      - name: Regression tests and previous OCR engines
+        working-directory: windows
+        run: |
+          python -m venv .ocr-test
+          .\.ocr-test\Scripts\python.exe -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.ocr-test\Scripts\python.exe tests/ocr_integration.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.ocr-test\Scripts\python.exe tests/torstein_integration.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -STA -ExecutionPolicy Bypass -File torstein/tests/Smoke.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Local models and native audio integration
+        working-directory: windows
+        timeout-minutes: 10
+        run: |
+          .\.ocr-test\Scripts\python.exe -m pip install -r requirements.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.ocr-test\Scripts\python.exe tests/offline_integration.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.ocr-test\Scripts\python.exe tests/isolated_integration.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Package native module and publish Windows preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python windows/native/package_release.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release create v1.5.0-continuous-voice-preview --target "$env:GITHUB_SHA" --prerelease --latest=false --title "LiveLingo Windows 1.5 — ciągły lektor" --notes "Windows 11: izolowany nasłuch dźwięku komputera wyklucza proces aplikacji. Lektor generuje tymczasowy WAV i odtwarza go poza nasłuchem. Tryby Turbo, klasyczny, mikrofon, tłumaczenie offline, OCR i SRT pozostają dostępne. ZIP zawiera natywny moduł, nie wymaga osobnego instalatora. Wersja Android pozostaje bez zmian." downloads/LiveLingo_Windows_1.5_Continuous_Voice.zip downloads/SHA256SUMS-LiveLingo-1.5.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

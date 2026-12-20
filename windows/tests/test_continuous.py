@@ -11,7 +11,7 @@ class ContinuousTests(unittest.TestCase):
             for headphones in (False,True):
                 cfg={"speed_profile":CONTINUOUS,"source_input":source,"headphones":headphones}
                 self.assertFalse(guard_voice(cfg))
-                self.assertEqual(read_allowed(cfg,{"read":True}),source=="Mikrofon" and headphones)
+                self.assertEqual(read_allowed(cfg,{"read":True}),source=="Dźwięk komputera (WASAPI)" or (source=="Mikrofon" and headphones))
                 self.assertFalse(read_allowed(cfg,{"read":False}))
         self.assertTrue(guard_voice({"speed_profile":TURBO,"source_input":"Mikrofon"}))
     def test_many_phrases_no_silence(self):

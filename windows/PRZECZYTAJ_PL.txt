@@ -1,9 +1,17 @@
+LIVE LINGO 1.5 – NAPRAWA LEKTORA DŹWIĘKU KOMPUTERA
+1. Rozpakuj CAŁY nowy ZIP do osobnego folderu (moduł native/LiveLingoAudio.exe jest wymagany).
+2. Uruchom START.bat. Wybierz Dźwięk komputera (WASAPI) i Ciągły (płynna rozmowa).
+3. Zaznacz Czytaj tylko tłumaczenie. Ustaw głośność i wypróbuj Test głosu docelowego.
+4. Uruchom nasłuch i odtwórz film lub grę.
+Izolowany nasłuch używa Windows 11 do wyłączenia procesu LiveLingo i jego potomków z przechwytywania. Głos jest syntetyzowany lokalnie do pliku tymczasowego usuwanego po odczycie, następnie odtwarzany przez własne wyjście WASAPI. Nie trzeba instalować wirtualnego kabla ani używać drugiego urządzenia audio.
+Jeśli system nie obsługuje izolacji, program pokaże błąd zamiast zapętlać głos. Starsze tryby Turbo, klasyczny i mikrofon zachowują poprzednie działanie. Głos polski/angielski musi być dostępny w systemie Windows. Przy szybkiej mowie lektor może mieć zaległości; nie jest to zerowe opóźnienie.
+
 LIVE LINGO 1.4 – TRYB CIĄGŁY
 W ustawieniach dźwięku wybierz „Ciągły (płynna rozmowa)”. Model tiny jest najszybszy.
 Dźwięk płynie do osobnego bufora, rozpoznawanie oraz tłumaczenie pracują równolegle.
 Przy mikrofonie zaznacz słuchawki, aby lektor nie wstrzymywał nasłuchu.
 Lektor czyta tłumaczenia kolejno; w razie zaległości nieznacznie zwiększa tempo.
-Przy WASAPI albo mikrofonie bez słuchawek tryb ciągły pokazuje tylko napisy.
+W 1.5: przy WASAPI (Windows 11) tryb ciągły odczytuje tłumaczenia bez celowych pauz. Przy mikrofonie bez słuchawek są tylko napisy.
 Turbo i Klasyczny zachowały poprzednią ochronę przed echem.
 Przy przeciążeniu ograniczone kolejki mogą pominąć audio lub odczyt głosowy; aplikacja zgłasza problem.
 Opóźnienie zależy od szybkości urządzenia i silnika – nie oznacza tłumaczenia bez opóźnień.

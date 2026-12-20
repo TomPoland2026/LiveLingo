@@ -8,7 +8,7 @@ from common import *
 from lingo import route,make_srt
 from subtitle_tools import SubtitleTools
 from offline_translation import TranslationEngine,ONLINE,OFFLINE,MODES
-from fast_speech import SpeechPipeline,phrase_limits,guard_voice,TURBO,CLASSIC,CONTINUOUS,SPEEDS,continuous,continuous_voice_allowed,read_allowed
+from fast_speech import SpeechPipeline,phrase_limits,guard_voice,TURBO,CLASSIC,CONTINUOUS,SPEEDS,continuous,continuous_voice_allowed,read_allowed,isolated_system_audio
 
 ROOT=data_dir("LiveLingo")
 MODEL_ROOT=ROOT/"models"
@@ -126,7 +126,7 @@ class LiveSession:
             self.report("Ładuję lokalny model Whisper…" if self.c["translation_mode"]==OFFLINE else "Ładuję wielojęzyczny model Whisper…")
             model=self.app.get_model(self.c["model"],offline=self.c["translation_mode"]==OFFLINE)
             if self.stop_event.is_set():return
-            self.capture=AudioCapture(device=self.c.get("device"),loopback=self.c["source_input"]=="Dźwięk komputera (WASAPI)",buffer_frames=240 if continuous(self.c) else 60)
+            self.capture=AudioCapture(device=self.c.get("device"),loopback=self.c["source_input"]=="Dźwięk komputera (WASAPI)",buffer_frames=240 if continuous(self.c) else 60,isolated=isolated_system_audio(self.c))
             self.capture.start();self.started=time.monotonic();self.report("Tryb ciągły: nasłuchuję bez pauz." if continuous(self.c) else "Nasłuchuję… mów lub odtwórz dźwięk.")
             if self.c.get("speed_profile",TURBO)!=CLASSIC:
                 self.run_fast(model);return
@@ -166,9 +166,9 @@ class LiveSession:
 
 class LiveLingo:
     def __init__(self,root):
-        self.root=root;root.title("LiveLingo 1.4 • Windows Offline & Ciągły");root.geometry("1050x735");root.minsize(820,570);rich_style(root)
+        self.root=root;root.title("LiveLingo 1.5 • Windows — ciągły lektor");root.geometry("1050x735");root.minsize(820,570);rich_style(root)
         self.settings=Settings(ROOT/"settings.json",{"source":"en","target":"pl","auto":True,"read":True,"volume":.95,"font":24,"topmost":True,"show_original":True,"source_input":"Mikrofon","device_label":"Domyślny mikrofon","gain":2.5,"sensitivity":85,"model":"base","silence":.7,"segment":7,"translation_mode":ONLINE,"speed_profile":TURBO,"headphones":False,"speech_rate":225})
-        self.bus=UiBus(root);self.speaker=Speaker(self.bus,self.tts_error);self.session=None;self.model=None;self.model_kind=None;self.model_lock=threading.Lock();self.asr_lock=threading.Lock();self.closing=False;self.overlay=None;self.rows=[];self.v={};self.devices=[];self.language_lock=threading.Lock();self.language_cache={};self.manual_busy=False;self.speaking=False
+        self.bus=UiBus(root);self.voice_notice=tk.StringVar(value="");self.speaker=Speaker(self.bus,self.tts_error);self.session=None;self.model=None;self.model_kind=None;self.model_lock=threading.Lock();self.asr_lock=threading.Lock();self.closing=False;self.overlay=None;self.rows=[];self.v={};self.devices=[];self.language_lock=threading.Lock();self.language_cache={};self.manual_busy=False;self.speaking=False
         self.translation=TranslationEngine();self.preparing=None
         if self.settings.values.get("speed_profile") not in SPEEDS:self.settings.values["speed_profile"]=TURBO
         if self.settings.values.get("translation_mode") not in MODES:self.settings.values["translation_mode"]=ONLINE
@@ -248,10 +248,12 @@ class LiveLingo:
         slider("segment",3,12,lambda x:f"Maksymalna fraza: {x:.0f} s")
         label("Lektor i napisy")
         ttk.Checkbutton(p,text="Czytaj tylko tłumaczenie",variable=self.var("read",tk.BooleanVar),command=self.update_language).pack(anchor="w")
+        ttk.Button(p,text="Test głosu docelowego",command=self.test_voice).pack(fill="x",pady=(4,0))
         slider("volume",0,1,lambda x:f"Głośność: {round(x*100)}%")
         slider("speech_rate",140,260,lambda x:f"Tempo lektora: {round(x)} słów/min")
         ttk.Checkbutton(p,text="Słuchawki – ciągły nasłuch z mikrofonu",variable=self.var("headphones",tk.BooleanVar),command=self.update_language).pack(anchor="w")
-        ttk.Label(p,text="Ciągły + słuchawki = napisy i głos bez pauz. Bez słuchawek lub przy WASAPI tryb ciągły pokazuje tylko napisy (zapobiega echu). W pozostałych trybach lektor może wstrzymać nasłuch.",style="Muted.TLabel",wraplength=240).pack(anchor="w",pady=3)
+        ttk.Label(p,textvariable=self.voice_notice,style="Muted.TLabel",wraplength=240).pack(anchor="w",pady=3)
+        ttk.Label(p,text="Ciągły + dźwięk komputera: Windows 11 izoluje lektora od nasłuchu. Przy mikrofonie używaj słuchawek; bez nich tryb ciągły pokazuje tylko napisy.",style="Muted.TLabel",wraplength=240).pack(anchor="w",pady=3)
         ttk.Checkbutton(p,text="Pokaż oryginał na napisach",variable=self.var("show_original",tk.BooleanVar),command=self.update_language).pack(anchor="w")
         ttk.Checkbutton(p,text="Napisy zawsze na wierzchu",variable=self.var("topmost",tk.BooleanVar),command=self.update_language).pack(anchor="w")
         slider("font",14,48,lambda x:f"Rozmiar napisów: {round(x)}")
@@ -327,7 +329,13 @@ class LiveLingo:
         c=self.config()
         if c["source"]==c["target"]:messagebox.showwarning("Języki","Wybierz dwa różne języki.");return
         if continuous(c) and c["read"] and not continuous_voice_allowed(c):
-            if not messagebox.askyesno("Tryb ciągły – napisy","Aby nie przerwać nasłuchu ani nie rozpoznawać własnego lektora, ta sesja będzie wyświetlała napisy bez automatycznego głosu. Aby czytać podczas nasłuchu, wybierz mikrofon i słuchawki. Kontynuować?"):return
+            if not messagebox.askyesno("Tryb ciągły – napisy","Aby nie przerwać nasłuchu ani nie rozpoznawać własnego lektora, ta sesja będzie wyświetlała napisy bez automatycznego głosu. Aby czytać podczas nasłuchu z mikrofonu, zaznacz słuchawki. Kontynuować?"):return
+        if isolated_system_audio(c):
+            from isolated_audio import HELPER
+            if os.name!="nt" or __import__("sys").getwindowsversion().build<20348:
+                messagebox.showwarning("Tryb ciągły","Izolowany dźwięk komputera wymaga Windows 11. Na tym systemie wybierz Turbo lub Klasyczny.");return
+            if not HELPER.is_file():
+                messagebox.showerror("Brak modułu audio","Pobierz pełny pakiet LiveLingo 1.5, który zawiera native/LiveLingoAudio.exe.");return
         if not continuous(c) and c["source_input"]=="Dźwięk komputera (WASAPI)" and c["read"]:
             if not messagebox.askyesno("Dźwięk komputera","Podczas czytania tłumaczenia nasłuch zostanie wstrzymany, aby lektor nie tłumaczył sam siebie. Część dźwięku źródłowego może zostać pominięta. Kontynuować?"):return
         if c["translation_mode"]==OFFLINE:
@@ -354,7 +362,7 @@ class LiveLingo:
     def session_ended(self,session):
         if self.session is session:self.stop()
     def tts_error(self,txt):
-        if not self.closing:self.status.set(txt)
+        if not self.closing:self.status.set(txt);self.voice_notice.set(txt)
     def preview_source(self,s,text,source,target):
         if self.session is not s:return
         self.detected.set(LANGUAGES.get(source,source)+" → "+LANGUAGES.get(target,target))
@@ -383,7 +391,7 @@ class LiveLingo:
                     if self.session is s:
                         s.queued_voice=max(0,s.queued_voice-1)
                         self.status.set(f"Tryb ciągły • lektor w kolejce: {s.queued_voice}" if s.queued_voice else "Tryb ciągły • nasłuchuję")
-                if self.speaker.say(translated,target,c["volume"],rate=min(260,c["speech_rate"]+min(35,5*s.queued_voice)),done=spoken,ordered=True):
+                if self.speaker.say(translated,target,c["volume"],rate=min(260,c["speech_rate"]+min(35,5*s.queued_voice)),done=spoken,ordered=True,isolated=isolated_system_audio(s.c)):
                     s.queued_voice+=1;self.status.set(f"Tryb ciągły • lektor w kolejce: {s.queued_voice}")
                 else:self.status.set("Lektor nie nadąża. Tłumaczenie pozostaje w historii.")
             elif not error:self.status.set("Tryb ciągły • napisy bez pauz")
@@ -399,6 +407,15 @@ class LiveLingo:
             self.speaker.say(translated,target,c["volume"],rate=c["speech_rate"],done=resume)
         elif s and self.session is s and s.paused.is_set() and not self.speaking:s.resume()
         if error:self.status.set("Brak tłumaczenia; oryginalny tekst zachowany. Sprawdź model lub połączenie w trybie online.")
+    def test_voice(self):
+        if self.session or self.manual_busy or self.preparing or self.speaking:
+            messagebox.showinfo("Test głosu","Zatrzymaj nasłuch i poczekaj na zakończenie lektora.");return
+        c=self.config();self.voice_notice.set("");self.speaking=True
+        phrases={"pl":"To jest test polskiego lektora w LiveLingo.","en":"This is a test of the English voice in LiveLingo."}
+        def done():
+            self.speaking=False
+            self.status.set("Test lektora zakończony.")
+        self.speaker.say(phrases.get(c["target"],LANGUAGES.get(c["target"],c["target"])),c["target"],c["volume"],rate=c["speech_rate"],done=done,isolated=isolated_system_audio(c))
     def translate_typed(self):
         text=self.manual.get().strip()
         if not text or self.manual_busy or self.speaking or self.preparing:return

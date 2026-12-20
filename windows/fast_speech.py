@@ -11,8 +11,11 @@ SPEEDS=(TURBO,CLASSIC,CONTINUOUS)
 def continuous(cfg):
     return cfg.get("speed_profile")==CONTINUOUS
 
+def isolated_system_audio(cfg):
+    return continuous(cfg) and cfg.get("source_input")=="Dźwięk komputera (WASAPI)"
+
 def continuous_voice_allowed(cfg):
-    return cfg.get("source_input")=="Mikrofon" and bool(cfg.get("headphones"))
+    return isolated_system_audio(cfg) or (cfg.get("source_input")=="Mikrofon" and bool(cfg.get("headphones")))
 
 def read_allowed(session_cfg,live_cfg):
     return bool(live_cfg.get("read")) and (not continuous(session_cfg) or continuous_voice_allowed(session_cfg))
@@ -25,8 +28,8 @@ def phrase_limits(cfg):
     return float(cfg["silence"]),float(cfg["segment"])
 
 def guard_voice(config):
-    # WASAPI loopback captures the output itself. Only bypass for microphone +
-    # explicit headphones option, never for computer audio.
+    # Classic/Turbo still guard device-wide loopback. Continuous system audio
+    # uses a dedicated process-excluding backend; no fallback to device-wide capture.
     if continuous(config):return False
     return not (config.get("source_input")=="Mikrofon" and config.get("headphones",False))
 

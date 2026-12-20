@@ -11,6 +11,7 @@ import unicodedata
 import webbrowser
 from collections import deque
 from voice_queue import VoiceQueue
+from isolated_audio import ProcessLoopback,render_voice
 from pathlib import Path
 from tkinter import ttk
 import tkinter as tk
@@ -144,8 +145,8 @@ class Speaker:
     """Serial local speech synthesis; callbacks are dispatched on the UI event queue."""
     def __init__(self,bus,report):
         self.bus=bus;self.report=report;self.jobs=VoiceQueue();self.closed=False;worker(self._run)
-    def say(self,text,lang="pl",volume=1.0,rate=175,done=None,ordered=False):
-        return self.jobs.put((str(text),lang,volume,rate,done),ordered)
+    def say(self,text,lang="pl",volume=1.0,rate=175,done=None,ordered=False,isolated=False):
+        return self.jobs.put((str(text),lang,volume,rate,done,isolated),ordered)
     def cancel(self):
         self.jobs.cancel()
         # A current SAPI utterance can finish; pending work is discarded.
@@ -156,8 +157,9 @@ class Speaker:
         while not self.closed:
             job=self.jobs.get()
             if job is None:break
-            serial,(text,lang,volume,rate,done)=job
+            serial,(text,lang,volume,rate,done,isolated)=job
             if not self.jobs.valid(serial):continue
+            failure=None
             try:
                 if engine is None:
                     import pyttsx3
@@ -173,7 +175,7 @@ class Speaker:
                         choice=voice;break
                 if choice:engine.setProperty("voice",choice.id)
                 else:
-                    self.bus.post(self.report,"Brak zainstalowanego głosu "+LANGUAGES.get(lang,lang)+". Dodaj głos w ustawieniach mowy Windows.")
+                    failure="Brak zainstalowanego głosu "+LANGUAGES.get(lang,lang)+". Dodaj głos w ustawieniach mowy Windows."
                     # Never synthesize in an unrelated language.
                     continue
                 engine.setProperty("volume",clip(float(volume),0,1));engine.setProperty("rate",int(clip(rate,100,260)))
@@ -181,11 +183,14 @@ class Speaker:
                 cleaned=re.sub(r"https?://\S+","",text)
                 cleaned=re.sub(r"\[\s*\d+(?:\s*[,–-]\s*\d+)*\s*\]","",cleaned)
                 cleaned="".join(ch for ch in cleaned if unicodedata.category(ch)!="Cf")
-                engine.say(cleaned[:6000]);engine.runAndWait()
+                if cleaned.strip():
+                    if isolated:render_voice(engine,cleaned[:6000],lambda:self.jobs.valid(serial))
+                    else:engine.say(cleaned[:6000]);engine.runAndWait()
             except Exception as e:
-                self.bus.post(self.report,"Synteza mowy niedostępna: "+str(e)[:160]);engine=None
+                failure="Synteza mowy niedostępna: "+str(e)[:180];engine=None
             finally:
                 if done and self.jobs.valid(serial):self.bus.post(lambda d=done,g=serial:d() if self.jobs.valid(g) else None)
+                if failure and self.jobs.valid(serial):self.bus.post(self.report,failure)
 
 def list_microphones():
     try:
@@ -198,8 +203,8 @@ def list_microphones():
 
 class AudioCapture:
     """PCM 16k mono. System audio uses default WASAPI playback loopback on Windows."""
-    def __init__(self,device=None,loopback=False,buffer_frames=60):
-        self.device=device;self.loopback=loopback;self.frames=queue.Queue(maxsize=buffer_frames);self.dropped_frames=0;self.stop_event=threading.Event();self.paused=threading.Event();self.error=None;self.thread=None
+    def __init__(self,device=None,loopback=False,buffer_frames=60,isolated=False):
+        self.device=device;self.loopback=loopback;self.frames=queue.Queue(maxsize=buffer_frames);self.dropped_frames=0;self.stop_event=threading.Event();self.paused=threading.Event();self.error=None;self.thread=None;self.isolated=bool(loopback and isolated);self.process_loopback=ProcessLoopback() if self.isolated else None
     def start(self):
         self.thread=worker(self._run)
     def flush(self):
@@ -212,6 +217,7 @@ class AudioCapture:
         self.flush();self.paused.clear()
     def stop(self):
         self.stop_event.set();self.flush()
+        if self.process_loopback:self.process_loopback.close()
     def _put(self,raw):
         if self.paused.is_set() or self.stop_event.is_set():return
         try:self.frames.put_nowait((raw,time.monotonic()))
@@ -221,7 +227,9 @@ class AudioCapture:
             except (queue.Empty,queue.Full):pass
     def _run(self):
         try:
-            if self.loopback:
+            if self.isolated:
+                self.process_loopback.run(self._put,self.stop_event)
+            elif self.loopback:
                 if os.name!="nt":raise RuntimeError("Przechwytywanie dźwięku komputera jest dostępne w Windows.")
                 import soundcard as sc
                 import numpy as np
