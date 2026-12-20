@@ -8,6 +8,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from PIL import Image,ImageDraw,ImageFont
 from native_ocr import NativeEngine
 from ocr_dictionary import OCRDictionary
+from smart_tools import OCRSettings
 from incremental_ocr import IncrementalOCR
 from visual_core import normalize_lines,render,Row,Translator
 from translation_memory import TranslationMemory
@@ -56,6 +57,13 @@ with NativeEngine("en") as engine:
         corrected=dictionary.correct(raw,"en")
         print("WINDOWS OCR + DICTIONARY",raw,"->",corrected,flush=True)
         assert "welcome" in corrected.casefold() and "menu" in corrected.casefold(),corrected
+        small=Image.new("RGB",(640,180),"#cccccc")
+        ImageDraw.Draw(small).text((40,60),"Open the door",fill="#555555",font=ImageFont.truetype(str(fontpath),24))
+        smart=OCRSettings(True,False,(),dictionary).wrap(engine).recognize(small)
+        smart_lines=normalize_lines(smart["lines"],small.size)
+        print("SMART OCR ACTUAL",smart_lines,flush=True)
+        assert any("open the door" in line.text.casefold() for line in smart_lines),smart_lines
+        assert all(0<=line.box[0]<line.box[2]<=small.width and 0<=line.box[1]<line.box[3]<=small.height for line in smart_lines)
     # New OCR region: only a small portion changes, original other line remains.
     large=Image.new("RGB",(1280,720),"white");draw=ImageDraw.Draw(large)
     f=ImageFont.truetype(str(fontpath),38)

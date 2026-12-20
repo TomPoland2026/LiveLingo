@@ -1,4 +1,4 @@
-# Torstein Visual Translator 2.1 Cichy odczyt — Windows (wersja testowa)
+# Torstein Visual Translator 2.2 Smart AI — Windows (wersja testowa)
 
 Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyciu lokalnego Torstein OCR (Windows.Media.Ocr), tłumaczy go i umieszcza w obszarach wykrytych przez OCR.
 
@@ -8,6 +8,26 @@ Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyci
 2. Uruchom `START.bat`. Windows 10/11 x64. Jeśli nie masz Python 3.12 x64 z Tkinter, launcher zaproponuje instalację oficjalnego, podpisanego instalatora do profilu użytkownika. Pillow, Windows Capture i wymagane biblioteki (około 52 MB dodatkowego pobrania) są instalowane automatycznie z PyPI z weryfikacją skrótów. Nie wymaga instalacji Tesseracta ani uprawnień administratora.
 3. Domyślnie angielski → polski. Wybierz inny język, jeśli potrzebujesz. Program sam sprawdzi dostępność OCR przed tłumaczeniem. Gdy zabraknie modelu, wybierz **Tak** i potwierdź zgodę administratora w Windows (UAC). Instalator pobierze wyłącznie wymagane oficjalne składniki Basic i OCR przez Windows Update, bez zmieniania języka wyświetlania. W razie potrzeby program poprosi o restart. Przycisk **Języki OCR Windows** wyświetla teraz stan zainstalowanych modeli i umożliwia instalację wybranego. Polski OCR nie jest potrzebny, jeśli jedynie tłumaczysz na polski.
 4. Jeśli korzystasz z trybu online, przy pierwszym tłumaczeniu aplikacja pyta o zgodę na wysłanie odczytanych napisów do usługi Google Translate. OCR działa lokalnie; nie wysyła zdjęć ani zrzutów ekranu. Nie wpisuj danych poufnych w tłumaczonych obszarach.
+
+## Nowość 2.2 – Smart AI (opcjonalne ulepszenia)
+
+Wybierz **Profil offline** i **Opcje Smart AI**. Profile 1.9/2.1 (**Turbo**, **Zrównoważony**, **Dokładny AI**) nadal działają jak wcześniej; wybranie ich przywraca domyślnie wyłączone nowe opcje. Dotychczasowy cichy odczyt, nakładka, kursor, modele, słowniki OCR, historia, PDF, obraz i aparat są zachowane.
+
+| Profil | Lokalny model (beam / partia) | Ulepszenia domyślne |
+| --- | --- | --- |
+| Ultra Turbo | 1 / 16 | Adaptacja, gaming, stabilizacja, wykrywanie języka |
+| Gaming AI | 2 / 10 | Wszystkie opcje Smart AI |
+| Smart AI | 5 / 6 | Kontekst, ulepszony OCR, adaptacja, stabilizacja, detekcja |
+| Offline AI | 3 / 8 | Wszystkie opcje oraz obowiązkowe tłumaczenie offline |
+
+- **Inteligentny OCR**: pierwszy odczyt nadal wykonuje Windows OCR. Małe lub niepewne napisy można dodatkowo skanować po automatycznym zwiększeniu kontrastu, ostrości i powiększeniu. Współrzędne są przeliczane na oryginalny obraz; nie nadpisujemy źródła. Niepewne zamienniki i zmienione liczby są odrzucane. Dodatkowy OCR kosztuje czas i nie gwarantuje lepszej jakości każdej czcionki.
+- **Kontekst zdań**: prawdopodobne sąsiednie fragmenty napisów (również wyśrodkowane dialogi) są tłumaczone razem. Nie łączymy zapisanych wcześniej wierszy, pełnych oddzielnych zdań ani odległych kolumn. Pamięć kontekstowa indeksuje do 50 tys. ostatnich zapisanych zwrotów w danym kierunku, ujednolicając wyłącznie odstępy, podziały wierszy i zapis NFC. Niejednoznaczne warianty nie są używane jako przybliżone trafienia; wcześniejsze dokładne i ręczne tłumaczenia mają priorytet. To pamięć całych zwrotów, nie model rozumujący całą fabułę.
+- **Słownik gamingowy**: 119 terminów EN → PL i 117 jednoznacznych odpowiedników PL → EN. Dotyczy dokładnych etykiet/zwrotów interfejsu (np. Skill tree → Drzewko umiejętności), nie zniekształca dowolnych wypowiedzi przez mechaniczne podstawianie. Ręczna pamięć ma priorytet. Można go wyłączyć.
+- **Odświeżanie adaptacyjne**: nowe napisy wracają do wybranego interwału. Przy nieruchomym obrazie 0,1 s może zostać zwiększone do 0,4 s, aby ograniczyć zużycie CPU/GPU; w każdej chwili możesz przywrócić stałe skanowanie. Tryb zgodności utrzymuje minimum 1,5 s.
+- **Preferuj NVIDIA**: jawna preferencja GPU (CTranslate2, CUDA 12.x, zgodna karta i biblioteki). Przy braku CUDA, niezgodności lub problemie z pamięcią GPU program wraca do CPU i nie przechodzi samoczynnie online. Karta RTX 3060 może korzystać z lokalnej inferencji, ale Windows OCR pozostaje natywnym silnikiem Windows. Nie instalujemy sterowników/CUDA automatycznie.
+- **Stabilizacja nakładki**: drobne przesunięcia tekstu są wygładzane; pojedyncze i podwójne chwilowe braki nie usuwają napisów od razu. Nowy tekst zastępuje stary po rozpoznaniu. Trzeci brak usuwa nieaktualny wiersz; tryb permanentny nadal ma własne zasady.
+- **Wykrywanie EN/PL**: ustaw język źródła na AUTO. Nowy detektor korzysta z lokalnych słowników częstotliwościowych i cech językowych; alternatywny OCR jest sprawdzany tylko dla zainstalowanych pakietów, jeżeli jest potrzebny. W trybie kursora AUTO możliwa jest detekcja obu kierunków. Nie zapewniamy automatycznego wykrycia krótkich nazw własnych ani pełnej automatycznej detekcji wszystkich pozostałych języków.
+- **Rekomendacja dla gier**: Gaming AI, Tylko offline, Preferuj NVIDIA lub Auto NVIDIA / CPU, 0,1 s, Cichy odczyt (tekst + OCR) i wybrane okno. Jeśli gra klatkuje, wybierz CPU (gry) lub Ultra Turbo i wyłącz dodatkowe OCR. Przed pierwszym użyciem offline wciąż trzeba zainstalować modele EN ↔ PL.
 
 ## Nowość 2.1 – Cichy odczyt, tryb eksperymentalny
 

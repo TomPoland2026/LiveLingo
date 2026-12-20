@@ -115,10 +115,12 @@ def choose_ocr(candidates,point):
                 abs((line.box[1]+line.box[3])/2-point[1]),-len(line.text))
     return min(candidates,key=score)[1]
 
-def direction_for(text,mode,translators):
+def direction_for(text,mode,translators,detector=None):
     if mode==EN_PL:source="en"
     elif mode==PL_EN:source="pl"
     else:
+        detected=detector(text) if detector else None
+        if detected in ("en","pl"):return detected
         pl,en=language_evidence(text)
         if pl>en:source="pl"
         elif en>pl:source="en"
@@ -191,8 +193,10 @@ class HoverResult:
     error:str=""
 
 def run_hover(cancel,control,mode,tags,translators,publish,*,dwell=.30,period=.85,
-              capture=grab_crop,monitor=monitor_bounds,engine_factory=NativeEngine,direct=False,reader_factory=AccessibleReader):
+              capture=grab_crop,monitor=monitor_bounds,engine_factory=NativeEngine,direct=False,reader_factory=AccessibleReader,ocr_settings=None,adaptive=False,detector=None):
     """One local OCR producer, two bounded network workers; no stale request queue."""
+    from smart_tools import AdaptiveScan
+    scan=AdaptiveScan(period,adaptive)
     stopped=threading.Event()
     class SessionCancel:
         def is_set(self):return cancel.is_set() or stopped.is_set()
@@ -204,11 +208,12 @@ def run_hover(cancel,control,mode,tags,translators,publish,*,dwell=.30,period=.8
     try:
         with ExitStack() as stack:
             reader=stack.enter_context(reader_factory(active)) if direct else None
-            engine=stack.enter_context(engine_factory(next(iter(tags.values())),active))
+            native=stack.enter_context(engine_factory(next(iter(tags.values())),active))
+            engine=ocr_settings.wrap(native) if ocr_settings else native
             while not active.is_set():
                 now=time.monotonic();rev,point,since=control.snapshot()
                 if rev!=revision:
-                    revision=rev;desired=None;last_digest=None;next_capture=0.
+                    revision=rev;desired=None;last_digest=None;next_capture=0.;scan.observe(True)
                 for key,future in list(futures.items()):
                     if not future.done():continue
                     del futures[key]
@@ -230,6 +235,7 @@ def run_hover(cancel,control,mode,tags,translators,publish,*,dwell=.30,period=.8
                     else:
                         image=capture(crop)
                         digest=("ocr",hashlib.blake2b(image.tobytes(),digest_size=12).digest())
+                    if adaptive:next_capture=now+scan.observe(digest!=last_digest)
                     if digest!=last_digest:
                         last_digest=digest;candidates=[]
                         if direct_text:
@@ -243,7 +249,7 @@ def run_hover(cancel,control,mode,tags,translators,publish,*,dwell=.30,period=.8
                                 found=closest_line(normalize_lines(data["lines"],image.size),local)
                                 if found:
                                     candidates.append((lang,found))
-                                    if all(t.profile=="turbo" and t.local_batch_request for t in translators.values()):
+                                    if all(t.profile in ("turbo","ultra") and t.local_batch_request for t in translators.values()):
                                         pl,en=language_evidence(found.text)
                                         # Fast path only when language evidence is strong and OCR agrees.
                                         if (lang=="en" and en>=8 and en>pl+4) or (lang=="pl" and pl>=8 and pl>en+4):break
@@ -252,7 +258,7 @@ def run_hover(cancel,control,mode,tags,translators,publish,*,dwell=.30,period=.8
                         if line is None:
                             desired=None;emit(rev,None)
                         else:
-                            text=line.text.strip();source=direction_for(text,mode,translators)
+                            text=line.text.strip();source=direction_for(text,mode,translators,detector)
                             if not direct_text:text=translators[source].correct_source(text)
                             key=(source,text)
                             if not desired or desired["key"]!=key:

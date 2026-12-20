@@ -26,7 +26,7 @@ MODELS = {
     ("pl", "en"): ("translate-pl_en-1_9.argosmodel", "07eda9edbd6ae5121df7c1d7bd847030423269b8c5056f1c222495c4a81e1721"),
 }
 # Named profiles change inference effort, not the model or the user's saved corrections.
-PROFILES = {"turbo": (1, 12), "balanced": (2, 8), "accurate": (4, 6)}
+PROFILES = {"turbo": (1, 12), "balanced": (2, 8), "accurate": (4, 6), "ultra": (1, 16), "gaming": (2, 10), "smart": (5, 6), "offline": (3, 8)}
 MAX_ARCHIVE = 180 * 1024 * 1024
 MAX_EXTRACTED = 360 * 1024 * 1024
 REQUIRED = {"model/model.bin", "model/config.json"}
@@ -291,7 +291,7 @@ class LocalModels:
         return self.engines[key]
 
     def _device(self, requested):
-        return "cuda" if requested == "auto" and not self.cuda_failed else "cpu"
+        return "cuda" if requested in ("auto","gpu") and not self.cuda_failed else "cpu"
 
     def _disable_cuda(self):
         self.cuda_failed = True
@@ -313,8 +313,11 @@ class LocalModels:
                 self._engine(pair,"cpu")
 
     @staticmethod
-    def _source(source,target,text):
+    def _source(source,target,text,detector=None):
         if source == "auto" and target in ("en","pl"):
+            if detector:
+                actual=detector(text)
+                if actual in ("en","pl"):return actual
             from hover_translate import language_evidence
             polish,english=language_evidence(text)
             if (target=="pl" and polish>english) or (target=="en" and english>polish):return target
@@ -354,14 +357,14 @@ class LocalModels:
         self.backend = ("GPU • CUDA" if device=="cuda" else "CPU • lokalnie") + (" • tryb awaryjny" if self.cuda_failed and device=="cpu" else "")
         return {i:" ".join(parts).strip() for i,parts in outputs.items()}
 
-    def translate_many(self, source, target, texts, cancel, *, profile="balanced", device="cpu"):
+    def translate_many(self, source, target, texts, cancel, *, profile="balanced", device="cpu", language_detector=None):
         """Execute small batches on CPU/GPU, never access the network."""
         check_cancel(cancel)
         if profile not in PROFILES:raise ValueError("Nieznany profil.")
         texts=list(texts)
         results=[""]*len(texts);groups={}
         for i,text in enumerate(texts):
-            actual=self._source(source,target,text)
+            actual=self._source(source,target,text,language_detector)
             if actual==target or not any(c.isalpha() for c in text):
                 results[i]=text;continue
             pair=(actual,target)
@@ -382,5 +385,5 @@ class LocalModels:
         check_cancel(cancel)
         return results
 
-    def translate(self, source, target, text, cancel, *, profile="balanced", device="cpu"):
-        return self.translate_many(source,target,[text],cancel,profile=profile,device=device)[0]
+    def translate(self, source, target, text, cancel, *, profile="balanced", device="cpu", language_detector=None):
+        return self.translate_many(source,target,[text],cancel,profile=profile,device=device,language_detector=language_detector)[0]

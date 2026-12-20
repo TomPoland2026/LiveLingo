@@ -28,6 +28,7 @@ from dictionary_ui import DictionaryDialog
 from refresh_timing import REFRESH_OPTIONS,DEFAULT_REFRESH,refresh_period,next_delay
 from hover_translate import language_evidence,AUTO as HOVER_AUTO,EN_PL as HOVER_EN_PL,PL_EN as HOVER_PL_EN,HoverControl,HoverResult,run_hover,get_cursor,tooltip_bounds
 from visual_core import LANGUAGES,Line,Row,Translator,normalize_lines,render,load_image
+from smart_tools import PROFILE_LABELS,FEATURES,PRESETS,OCRSettings,AdaptiveScan,detect_language
 
 BG="#101824";PANEL="#1a2636";FIELD="#253447";FG="#eef3fa";MUTED="#9db0c7";ACCENT="#66e4c5";KEY="#ff00ff"
 SRC_OPTIONS=["Automatycznie (język tekstu)"]+[f"{name} ({code})" for code,name in LANGUAGES.items()]
@@ -86,7 +87,7 @@ class Preview(ttk.Frame):
 
 class App:
     def __init__(self,root,memory_path=None):
-        self.root=root;self.root.title("Torstein Visual Translator 2.1 Cichy odczyt");self.root.geometry("1180x865");self.root.minsize(890,660)
+        self.root=root;self.root.title("Torstein Visual Translator 2.2 Smart AI");self.root.geometry("1180x865");self.root.minsize(890,660)
         self.root.configure(bg=BG);self.root.protocol("WM_DELETE_WINDOW",self.close)
         self.events=queue.Queue();self.job=None;self.thread=None;self.live=False;self.region=None;self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None;self.overlay_item=None;self.overlay_digest=None;self.capture_stable=False;self.overlay_hwnd=None;self.pin_requests=None;self.hotkeys=None;self.fast_target=None;self.fast_rect=None;self.fast_visible=False
         self.original=None;self.result=None;self.source_name="obraz";self.input_path=None;self.consent=False;self.installing=False;self.closing=False;self.selection=None;self.controls=[];self.pending_auto=False;self.load_serial=0
@@ -104,8 +105,13 @@ class App:
         def pref(key,default):
             try:return self.memory.preference(key,default) if self.memory else default
             except Exception:return default
-        self.profile=tk.StringVar(value="Turbo" if pref("profile_turbo",False) else "Dokładny AI" if pref("profile_accurate",False) else "Zrównoważony")
-        self.device=tk.StringVar(value="Auto NVIDIA / CPU" if pref("device_auto",True) else "CPU (gry)")
+        chosen=next((label for label,key in PROFILE_LABELS.items() if pref("profile_"+key,False)),"Zrównoważony")
+        self.profile=tk.StringVar(value=chosen)
+        self.device=tk.StringVar(value="Preferuj NVIDIA" if pref("device_gpu",False) else "Auto NVIDIA / CPU" if pref("device_auto",True) else "CPU (gry)")
+        self.smart_flags={key:tk.BooleanVar(value=pref("smart_"+key,key in PRESETS[PROFILE_LABELS[chosen]])) for key in FEATURES}
+        self.available_ocr=[]
+        self.smart_dialog=None
+        if chosen=="Offline AI":self.offline_mode.set(True)
         self.direct_text=tk.BooleanVar(value=pref("direct_text",True))
         self.silent_read=tk.BooleanVar(value=pref("silent_read",False))
         self.dictionary_enabled=tk.BooleanVar(value=pref("dictionary_enabled",True))
@@ -208,12 +214,13 @@ class App:
         ttk.Label(local_tools,textvariable=self.local_notice,style="Muted.TLabel",wraplength=600).pack(side="left",fill="x",expand=True)
         perf=ttk.Frame(outer);perf.pack(fill="x",pady=(0,5))
         ttk.Label(perf,text="Profil offline",style="Muted.TLabel").pack(side="left",padx=(0,6))
-        profile=ttk.Combobox(perf,textvariable=self.profile,values=["Turbo","Zrównoważony","Dokładny AI"],state="readonly",width=17)
-        profile.pack(side="left",padx=(0,10));self.controls.append((profile,"readonly"));profile.bind("<<ComboboxSelected>>",lambda e:self.save_preferences())
-        device=ttk.Combobox(perf,textvariable=self.device,values=["Auto NVIDIA / CPU","CPU (gry)"],state="readonly",width=19)
+        profile=ttk.Combobox(perf,textvariable=self.profile,values=list(PROFILE_LABELS),state="readonly",width=17)
+        profile.pack(side="left",padx=(0,10));self.controls.append((profile,"readonly"));profile.bind("<<ComboboxSelected>>",lambda e:self.apply_profile())
+        device=ttk.Combobox(perf,textvariable=self.device,values=["Auto NVIDIA / CPU","CPU (gry)","Preferuj NVIDIA"],state="readonly",width=19)
         device.pack(side="left",padx=(0,10));self.controls.append((device,"readonly"));device.bind("<<ComboboxSelected>>",lambda e:self.save_preferences())
         direct=ttk.Checkbutton(perf,text="Odczyt tekstu pod kursorem",variable=self.direct_text,command=self.save_preferences)
-        direct.pack(side="left");self.controls.append((direct,"normal"))
+        direct.pack(side="left",padx=(0,7));self.controls.append((direct,"normal"))
+        self.smart_button=button(perf,"Opcje Smart AI",self.open_smart_options)
         dict_tools=ttk.Frame(outer);dict_tools.pack(fill="x",pady=(0,6))
         self.dictionary_button=button(dict_tools,"Słowniki OCR EN / PL",self.open_dictionary)
         correction=ttk.Checkbutton(dict_tools,text="Koryguj błędy OCR",variable=self.dictionary_enabled,command=self.save_preferences)
@@ -253,9 +260,32 @@ class App:
             self.dictionary_dialog.window.lift();return
         self.dictionary_dialog=DictionaryDialog(self.root,self.ocr_dictionary)
     def model_profile(self):
-        return {"Turbo":"turbo","Zrównoważony":"balanced","Dokładny AI":"accurate"}[self.profile.get()]
+        return PROFILE_LABELS[self.profile.get()]
     def model_device(self):
-        return "auto" if self.device.get().startswith("Auto") else "cpu"
+        return "gpu" if self.device.get()=="Preferuj NVIDIA" else "auto" if self.device.get().startswith("Auto") else "cpu"
+    def apply_profile(self):
+        name=self.model_profile()
+        for key,var in self.smart_flags.items():var.set(key in PRESETS[name])
+        if name=="offline":self.offline_mode.set(True)
+        self.save_preferences()
+    def open_smart_options(self):
+        if self.job:return
+        if self.smart_dialog and self.smart_dialog.winfo_exists():
+            self.smart_dialog.lift();return
+        dialog=tk.Toplevel(self.root);self.smart_dialog=dialog
+        dialog.title("Opcje Smart AI");dialog.configure(bg=BG);dialog.transient(self.root);dialog.grab_set()
+        content=ttk.Frame(dialog,padding=18);content.pack(fill="both",expand=True)
+        ttk.Label(content,text="Ulepszenia 2.2",style="PanelTitle.TLabel").pack(anchor="w",pady=(0,10))
+        for key,label in FEATURES.items():
+            ttk.Checkbutton(content,text=label,variable=self.smart_flags[key],command=self.save_preferences).pack(anchor="w",pady=4)
+        ttk.Label(content,text="Dodatkowe OCR może zwiększyć opóźnienie. AUTO korzysta z zainstalowanych modeli EN/PL.\nPreferuj NVIDIA używa CUDA, jeśli dostępna, w przeciwnym razie CPU.",style="Muted.TLabel",wraplength=460).pack(anchor="w",pady=12)
+        ttk.Button(content,text="Gotowe",command=dialog.destroy,style="Accent.TButton").pack(anchor="e")
+    def detector(self):
+        return (lambda text:detect_language(text,self.ocr_dictionary)) if self.smart_flags["detect"].get() else None
+    def ocr_options(self,source,hover=False):
+        tags=tuple(tag for tag in (matching_language("en",self.available_ocr),matching_language("pl",self.available_ocr)) if tag)
+        return OCRSettings(self.smart_flags["enhance"].get(),self.smart_flags["detect"].get() and source=="auto" and not hover,tags,self.ocr_dictionary if source in ("en","pl","auto") else None)
+
     def warm_local(self):
         if self.closing or self.job or not self.offline_mode.get():return
         source,target,_,_=self.settings()
@@ -286,14 +316,16 @@ class App:
             self.msg("Modele EN ↔ PL zainstalowane i sprawdzone. Tłumaczenie offline aktywne.")
         self.launch_job(run,"Przygotowuję lokalne modele…",ready)
     def save_preferences(self):
+        if self.model_profile()=="offline":self.offline_mode.set(True)
         self.local_notice.set(self.model_status())
         if not self.memory:return
         try:
             self.memory.set_preference("save",self.save_memory.get())
             self.memory.set_preference("offline",self.offline_mode.get())
-            self.memory.set_preference("profile_turbo",self.profile.get()=="Turbo")
-            self.memory.set_preference("profile_accurate",self.profile.get()=="Dokładny AI")
+            for key in PROFILE_LABELS.values():self.memory.set_preference("profile_"+key,self.model_profile()==key)
+            for key,var in self.smart_flags.items():self.memory.set_preference("smart_"+key,var.get())
             self.memory.set_preference("device_auto",self.model_device()=="auto")
+            self.memory.set_preference("device_gpu",self.model_device()=="gpu")
             self.memory.set_preference("direct_text",self.direct_text.get())
             self.memory.set_preference("silent_read",self.silent_read.get())
             self.memory.set_preference("dictionary_enabled",self.dictionary_enabled.get())
@@ -303,14 +335,18 @@ class App:
         except Exception as e:self.memory_notice.set("Nie zapisano ustawień: "+str(e))
     def new_translator(self,source,target,ocr_hint=None):
         # Snapshot Tk variables on the GUI thread before starting any worker.
-        offline=self.offline_mode.get()
-        profile=self.model_profile();device=self.model_device()
-        batch=(lambda texts,cancel:self.models.translate_many(source,target,texts,cancel,profile=profile,device=device)) if offline and self.models.supports(source,target) else None
+        offline=self.offline_mode.get() or self.model_profile()=="offline"
+        profile=self.model_profile();device=self.model_device();detector=self.detector()
+        batch=(lambda texts,cancel:self.models.translate_many(source,target,texts,cancel,profile=profile,device=device,language_detector=detector)) if offline and self.models.supports(source,target) else None
         # OCR correction runs locally for both online and offline translation.
         lang=base_lang(source if source!="auto" else ocr_hint)
         correction=None
         if self.dictionary_enabled.get():
-            if lang in ("en","pl"):
+            if source=="auto" and detector:
+                def correction(text):
+                    actual=detector(text)
+                    return self.ocr_dictionary.correct(text,actual) if actual else text
+            elif lang in ("en","pl"):
                 correction=lambda text:self.ocr_dictionary.correct(text,lang)
             elif source=="auto" and target in ("en","pl"):
                 # The default Windows language is not necessarily the detected
@@ -320,7 +356,7 @@ class App:
                     if pl>=8 and pl>en+4:return self.ocr_dictionary.correct(text,"pl")
                     if en>=8 and en>pl+4:return self.ocr_dictionary.correct(text,"en")
                     return text
-        return Translator(source,target,memory=self.memory,offline=offline,local_batch_request=batch,profile=profile,ocr_corrector=correction,save=self.save_memory.get(),
+        return Translator(source,target,memory=self.memory,offline=offline,local_batch_request=batch,profile=profile,ocr_corrector=correction,save=self.save_memory.get(),context=self.smart_flags["context"].get(),glossary=self.smart_flags["glossary"].get(),language_detector=detector,
                           on_memory_error=lambda error:self.post(self.memory_notice.set,"Błąd pamięci • "+error))
     def msg(self,text):self.status.set(text)
     def set_busy(self,yes):
@@ -339,7 +375,7 @@ class App:
         except Exception as e:self.msg(str(e))
         self.root.after(25,self.dispatch)
     def allow(self):
-        if self.offline_mode.get():return True
+        if self.offline_mode.get() or self.model_profile()=="offline":return True
         if self.consent:return True
         self.consent=messagebox.askyesno("Tłumaczenie online","Rozpoznawanie odbywa się lokalnie. Wyłącznie odczytany tekst zostanie wysłany do publicznej usługi Google Translate; obraz nie jest wysyłany. Usługa może mieć limity. Gdy zapamiętywanie jest włączone, teksty i tłumaczenia są zapisywane lokalnie w pamięci programu. Kontynuować?",parent=self.root)
         return self.consent
@@ -354,6 +390,7 @@ class App:
         def run(token):
             with NativeEngine("auto",token) as engine:available.extend(engine.languages())
         def checked():
+            self.available_ocr=list(available)
             tag=matching_language(language,available)
             names=", ".join(str(x.get("Tag","")) for x in available) or "brak"
             if tag:
@@ -507,10 +544,10 @@ class App:
         if self.original is None:messagebox.showinfo("Obraz","Najpierw otwórz obraz lub zaznacz ekran.");return
         if checked_tag is None:self.check_language(self.translate_image);return
         if not self.allow():return
-        source,target,ocr,style=self.settings();ocr=checked_tag;img=self.original.copy();translator=self.new_translator(source,target,ocr_hint=ocr)
+        source,target,ocr,style=self.settings();ocr=checked_tag;img=self.original.copy();translator=self.new_translator(source,target,ocr_hint=ocr);ocr_options=self.ocr_options(source)
         def run(token):
             with NativeEngine(ocr,token) as engine:
-                result=self.process(engine,translator,img,token,style,120,lambda r:self.post(self.show_result,token,img,r,True))
+                result=self.process(ocr_options.wrap(engine),translator,img,token,style,120,lambda r:self.post(self.show_result,token,img,r,True))
             if not token.is_set():self.post(self.show_result,token,img,result)
         self.launch_job(run,"Rozpoznaję tekst i tłumaczę wiersze…")
     def show_result(self,token,img,result,partial=False):
@@ -640,6 +677,7 @@ class App:
         if not self.allow():return
         source,target,ocr,style=self.settings();ocr=checked_tag;region=self.region;period=refresh_period(self.interval.get())
         translator=self.new_translator(source,target,ocr_hint=ocr)
+        ocr_options=self.ocr_options(source);adaptive=self.smart_flags["adaptive"].get();stable=self.smart_flags["stable"].get()
         pinned=self.mode.get()==MODE_PIN
         keep=self.mode.get()==MODE_KEEP
         try:
@@ -659,7 +697,7 @@ class App:
             def pin_run(token):
                 def translate(img):
                     with NativeEngine(ocr,token) as engine:
-                        return self.process(engine,translator,img,token,style,120)
+                        return self.process(ocr_options.wrap(engine),translator,img,token,style,120)
                 run_pinned_loop(token,requests,lambda:self.capture(token,region),translate,
                     lambda img,result:self.post(self.publish_pin,token,img,result),
                     lambda error:self.post(self.pin_failed,token,str(error)))
@@ -670,15 +708,17 @@ class App:
         def run(token):
             last=None;last_error=False;retry_at=0.0
             incremental=IncrementalOCR()
-            steady=SteadyRows(persistent=keep);tiles={}
-            with NativeEngine(ocr,token) as engine:
+            steady=SteadyRows(persistent=keep,stable=stable);tiles={};scan=AdaptiveScan(period,adaptive)
+            with NativeEngine(ocr,token) as native:
+                engine=ocr_options.wrap(native)
                 while not token.is_set():
                     started=time.monotonic();img=self.capture(token,region)
                     if img is None:
                         token.wait(.3);continue
                     digest=hashlib.blake2b(img.tobytes(),digest_size=12).digest()
                     if digest==last and not steady.needs_followup and (not last_error or started<retry_at):
-                        token.wait(next_delay(started,period));continue
+                        token.wait(next_delay(started,scan.observe(False)));continue
+                    scan.observe(digest!=last)
                     lines=incremental.recognize(engine,img,force=steady.needs_followup or digest==last)
                     def partial(rows,skipped):
                         if not token.is_set():
@@ -693,7 +733,7 @@ class App:
                     result.rows=rows
                     last=digest;last_error=any(row.error for row in rows);retry_at=time.monotonic()+8
                     self.post(self.overlay_result,token,img,result)
-                    token.wait(next_delay(started,period))
+                    token.wait(next_delay(started,scan.period))
         self.launch_job(run,("Nakładka stabilna" if self.capture_stable else "Nakładka w trybie zgodności")+". Przywróć panel z paska zadań, aby zakończyć.")
     def choose_fast_window(self):
         if self.job or self.selection:return
@@ -735,7 +775,8 @@ class App:
         if self.job or not self.allow():return
         translators={src:self.new_translator(src,"pl" if src=="en" else "en") for src in tags}
         direct=self.direct_text.get()
-        turbo=self.offline_mode.get() and self.model_profile()=="turbo"
+        turbo=self.offline_mode.get() and self.model_profile() in ("turbo","ultra")
+        ocr_options=self.ocr_options("auto",hover=True);adaptive=self.smart_flags["adaptive"].get();detector=self.detector()
         period=refresh_period(self.interval.get())
         self.drop_overlay()
         self.hover_control=control=HoverControl()
@@ -746,7 +787,7 @@ class App:
         except Exception as e:
             self.drop_overlay();self.live=False;messagebox.showerror("Tłumaczenie pod kursorem",str(e),parent=self.root);return
         def run(token):
-            run_hover(token,control,mode,tags,translators,lambda rev,result:self.post(self.hover_result,token,rev,result),direct=direct,dwell=.10 if period<=.10 else (.20 if turbo else .30),period=period)
+            run_hover(token,control,mode,tags,translators,lambda rev,result:self.post(self.hover_result,token,rev,result),direct=direct,dwell=.10 if period<=.10 else (.20 if turbo else .30),period=period,ocr_settings=ocr_options,adaptive=adaptive,detector=detector)
         self.launch_job(run,"Tłumaczenie pod kursorem • zatrzymaj mysz nad tekstem. Ctrl+Alt+F9 kończy tryb.")
         self.hotkeys=OverlayHotkeys(lambda action:self.post(self.pin_hotkey,action));self.hotkeys.start()
         self.root.after(40,self.watch_hover,self.job)
@@ -799,7 +840,7 @@ class App:
             messagebox.showwarning("Szybkie tłumaczenie","Wybrane okno już nie istnieje.",parent=self.root);return
         if checked_tag is None:self.check_language(lambda tag:self.start_fast_window(target,tag));return
         if not self.allow():return
-        source,destination,_,style=self.settings();translator=self.new_translator(source,destination,ocr_hint=checked_tag);period=refresh_period(self.interval.get());silent=self.silent_read.get()
+        source,destination,_,style=self.settings();translator=self.new_translator(source,destination,ocr_hint=checked_tag);period=refresh_period(self.interval.get());silent=self.silent_read.get();ocr_options=self.ocr_options(source);adaptive=self.smart_flags["adaptive"].get();stable=self.smart_flags["stable"].get()
         try:
             self.region=bounds_candidates(target)[0]
             self.make_overlay();self.overlay.withdraw()
@@ -812,7 +853,7 @@ class App:
         def run(token):
             run_window(token,target,source,destination,checked_tag,style,
                        lambda img,result,pending:self.post(self.fast_result,token,target,img,result,pending),
-                       lambda message:self.post(self.fast_status,token,message),translator=translator,period=period,silent=silent)
+                       lambda message:self.post(self.fast_status,token,message),translator=translator,period=period,silent=silent,ocr_settings=ocr_options,adaptive=adaptive,stable=stable)
         self.launch_job(run,f"{'Cichy odczyt + OCR' if silent else 'Szybkie tłumaczenie okna'}: cel {period:.1f} s • uruchamiam przechwytywanie…")
         self.hotkeys=OverlayHotkeys(lambda action:self.post(self.pin_hotkey,action));self.hotkeys.start()
         self.root.after(120,lambda:activate(target) if self.fast_target==target else None)
@@ -973,6 +1014,22 @@ def main():
         app.profile.set("Dokładny AI");app.save_preferences()
         assert app.model_profile()=="accurate" and app.memory.preference("profile_accurate",False)
         app.profile.set("Zrównoważony");app.device.set("Auto NVIDIA / CPU");app.save_preferences()
+        assert not any(v.get() for v in app.smart_flags.values())
+        app.profile.set("Gaming AI");app.apply_profile()
+        assert all(v.get() for v in app.smart_flags.values()) and app.memory.preference("profile_gaming",False)
+        app.open_smart_options();root.update()
+        assert app.smart_dialog.winfo_exists()
+        app.smart_dialog.destroy();root.update()
+        app.profile.set("Offline AI");app.apply_profile()
+        app.offline_mode.set(False);app.save_preferences()
+        assert app.offline_mode.get() and app.allow()
+        tr=app.new_translator("en","pl","en-US")
+        assert tr.offline and tr.translate("Inventory",threading.Event())=="Ekwipunek"
+        app.memory.delete([("en","pl","Inventory")])
+        app.profile.set("Zrównoważony");app.apply_profile()
+        app.offline_mode.set(False);app.save_preferences()
+        assert not any(v.get() for v in app.smart_flags.values())
+        print("Smart AI profiles, options, glossary and offline lock verified")
         app.memory.remember("en","pl","Welcome","Witaj")
         app.open_history();root.update()
         assert len(app.history_dialog.tree.get_children())==1

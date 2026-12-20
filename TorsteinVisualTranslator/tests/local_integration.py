@@ -8,6 +8,7 @@ from unittest.mock import patch
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 from local_models import LocalModels
 from ocr_dictionary import OCRDictionary
+from smart_tools import detect_language
 from visual_core import Translator, Line
 from translation_memory import TranslationMemory
 from fast_translate import LiveTranslations
@@ -72,6 +73,14 @@ def main():
                 for values in (baseline,balanced,fast,quality):
                     assert "drzwi" in values[0].casefold(),values
                     assert "okno" in values[1].casefold(),values
+                # All four new profiles use actual local inference with network denied.
+                for profile in ("ultra","gaming","smart","offline"):
+                    start=time.perf_counter()
+                    values=models.translate_many("en","pl",corpus,cancel,profile=profile,device="cpu")
+                    assert "drzwi" in values[0].casefold() and "okno" in values[1].casefold(),values
+                    print(f"SMART_PROFILE {profile} 12 lines {time.perf_counter()-start:.3f}s",flush=True)
+                detected=models.translate_many("auto","pl",["Open the door.","Otwórz drzwi."],cancel,profile="gaming",language_detector=lambda text:detect_language(text,dictionary))
+                assert "drzwi" in detected[0].casefold() and detected[1]=="Otwórz drzwi.",detected
                 # Actual reverse-direction batch; offline and no internet.
                 reverse=models.translate_many("pl","en",["Otwórz drzwi.","Dzień dobry."],cancel,profile="turbo")
                 assert "door" in reverse[0].casefold() and "good" in reverse[1].casefold(),reverse

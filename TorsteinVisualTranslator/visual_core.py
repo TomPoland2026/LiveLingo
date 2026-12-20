@@ -130,7 +130,7 @@ def draw_paragraph(text,w,h,color,lines):
     draw.multiline_text((max(0,(w-(bb[2]-bb[0]))//2-bb[0]),max(0,(h-(bb[3]-bb[1]))//2-bb[1])),paragraph,font=f,fill=(*color,255),spacing=spacing,align="left")
     return tile
 
-def context_lines(lines,cached):
+def context_lines(lines,cached,smart=False):
     """Join only likely continuations in one column, never join known corrected lines."""
     result=[];group=[]
     def finish():
@@ -151,9 +151,10 @@ def context_lines(lines,cached):
             # Consecutive lines must be vertically close, similar height, same column,
             # and the preceding line must look like an unfinished sentence.
             join=(len(group)<4 and len(" ".join(l.text for l in group))+len(line.text)<400
-                  and len(prev.text.split())>=3 and len(line.text.split())>=2
+                  and len(prev.text.split())>=(2 if smart else 3) and len(line.text.split())>=2
+                  and (not smart or (len(prev.text.split())+len(line.text.split())>=5 and not prev.text.isupper()))
                   and not prev.text.strip().rstrip(chr(34)+chr(39)+")]").endswith((".","!","?",";",":","…"))
-                  and -2<=y-d<=max(8,int(h*.85)) and abs(a-x)<=max(14,int(h*1.1))
+                  and -2<=y-d<=max(8,int(h*.85)) and (abs(a-x)<=max(14,int(h*1.1)) or (smart and abs((a+c)-(x+r))<=max(20,h*2)))
                   and .7<=other/max(1,h)<=1.4 and not re.match(r"^[-•*]|^\d+[.)]",line.text))
             # Do not obscure an unrelated line inside the proposed rectangle.
             if join:
@@ -194,7 +195,7 @@ def load_image(path):
 
 class Translator:
     """One bounded worker pool and in-memory translation cache, only sends text."""
-    def __init__(self,source,target,request=None,*,memory=None,offline=False,save=True,on_memory_error=None,local_request=None,local_batch_request=None,profile="balanced",ocr_corrector=None):
+    def __init__(self,source,target,request=None,*,memory=None,offline=False,save=True,on_memory_error=None,local_request=None,local_batch_request=None,profile="balanced",ocr_corrector=None,context=False,glossary=False,language_detector=None):
         self.source=source;self.target=target;self.request=request or self._online
         self.cache=OrderedDict();self.lock=threading.Lock()
         self.memory=memory;self.offline=offline;self.save=save;self.on_memory_error=on_memory_error
@@ -202,7 +203,9 @@ class Translator:
         self.local_request=local_request;self.local_batch_request=local_batch_request if offline else None
         self.cache_only=offline and local_request is None and local_batch_request is None
         self.ocr_corrector=ocr_corrector
-        self.profile=profile;self.batch_size={"turbo":12,"balanced":8,"accurate":6}.get(profile,8)
+        self.profile=profile;self.batch_size={"turbo":12,"balanced":8,"accurate":6,"ultra":16,"gaming":10,"smart":6,"offline":8}.get(profile,8)
+        self.context=context;self.glossary=glossary;self.language_detector=language_detector
+        self.context_index=None;self.context_lock=threading.Lock()
     def _memory_error(self,error):
         with self.lock:
             first=not self.memory_failed
@@ -211,6 +214,24 @@ class Translator:
     def _cache_value(self,key,value):
         self.cache[key]=value;self.cache.move_to_end(key)
         if len(self.cache)>1500:self.cache.popitem(last=False)
+    def _context_hits(self,keys):
+        from smart_tools import canonical_phrase
+        with self.context_lock:
+            if self.context_index is None:
+                try:self.context_index=self.memory.context_snapshot(self.source,self.target) if self.memory else {}
+                except Exception as error:
+                    self.context_index={};self._memory_error(error)
+            return {key:self.context_index[canonical_phrase(key)] for key in keys
+                    if self.context_index.get(canonical_phrase(key)) is not None}
+    def _remember_context(self,values):
+        if not self.context:return
+        from smart_tools import canonical_phrase
+        with self.context_lock:
+            if self.context_index is None:return
+            for key,value in values.items():
+                canonical=canonical_phrase(key)
+                if canonical not in self.context_index:self.context_index[canonical]=value
+                elif self.context_index[canonical]!=value:self.context_index[canonical]=None
     def cached_many(self,texts):
         keys=list(dict.fromkeys(t.strip() for t in texts));found={}
         with self.lock:
@@ -227,7 +248,7 @@ class Translator:
                     for key,value in stored.items():self._cache_value(key,value)
         # Reuse only whitespace/Unicode-canonical variants for local models.
         # Never fuzzy-match a changed word, negation, punctuation or number.
-        if self.offline and self.local_batch_request:
+        if self.offline and self.local_batch_request and not self.context:
             aliases={key:unicodedata.normalize("NFC"," ".join(key.split())) for key in keys if key not in found}
             aliases={key:value for key,value in aliases.items() if key!=value}
             alias_hits={}
@@ -238,6 +259,20 @@ class Translator:
                     try:alias_hits.update(self.memory.lookup_many(self.source,self.target,list(aliases.values())))
                     except Exception as e:self._memory_error(e)
                 found.update({key:alias_hits[value] for key,value in aliases.items() if value in alias_hits})
+        if self.context and any(key not in found for key in keys):
+            found.update(self._context_hits([key for key in keys if key not in found]))
+        if self.glossary:
+            from gaming_glossary import lookup
+            terms={}
+            for key in keys:
+                if key not in found:
+                    value=lookup(key,self.source,self.target,self.language_detector)
+                    if value is not None:terms[key]=value
+            if terms and self.memory and self.save:
+                try:terms=self.memory.remember_many(self.source,self.target,terms)
+                except Exception as error:self._memory_error(error)
+            found.update(terms)
+            self._remember_context(terms)
         if self.source==self.target:
             found.update((key,key) for key in keys if key not in found)
         return found
@@ -276,6 +311,7 @@ class Translator:
             try:result=self.memory.remember(self.source,self.target,key,result,cancel)
             except Exception as e:self._memory_error(e)
         with self.lock:self._cache_value(key,result)
+        self._remember_context({key:result})
         return result
     def correct_source(self,text):
         if not self.ocr_corrector or text.strip() in self.cached_many([text]):return text
@@ -285,8 +321,8 @@ class Translator:
         if self.ocr_corrector:
             known=self.cached_many([line.text for line in lines])
             lines=[Line(self.ocr_corrector(line.text),line.box,line.lines) if not line.direct and line.text.strip() not in known else line for line in lines]
-        if self.local_batch_request and self.profile=="accurate":
-            return context_lines(lines,self.cached_many([line.text for line in lines]))
+        if (self.local_batch_request and self.profile=="accurate") or self.context:
+            return context_lines(lines,self.cached_many([line.text for line in lines]),smart=self.context)
         return list(lines)
     def translate_many(self,texts,cancel):
         """Map original text to (translated,error), with memory priority and bounded batching."""
@@ -318,6 +354,7 @@ class Translator:
                 except Exception as error:self._memory_error(error)
             with self.lock:
                 for key,value in valid.items():self._cache_value(key,value)
+            self._remember_context(valid)
             for key in chunk:results[key]=(valid[key],"") if key in valid else ("","Pusta odpowiedź modelu.")
         return results
 

@@ -17,17 +17,17 @@ def matches(a,b):
 def ready(row):
     return bool(row.translation.strip()) and not row.error and not same_text(row.line.text,row.translation)
 
-def anchored(row,previous):
+def anchored(row,previous,stable=False):
     old=next((x for x in previous if matches(row,x)),None)
     if old and row.translation==old.translation:
-        tol=max(2,min(5,(old.line.box[3]-old.line.box[1])//8))
+        tol=max(2,min(10 if stable else 5,(old.line.box[3]-old.line.box[1])//(4 if stable else 8)))
         if max(abs(a-b) for a,b in zip(row.line.box,old.line.box))<=tol:
-            return Row(Line(row.line.text,old.line.box,row.line.lines),row.translation)
+            return Row(Line(row.line.text,old.line.box,row.line.lines,row.line.direct),row.translation)
     return row
 
 class SteadyRows:
-    def __init__(self,persistent=False):
-        self.persistent=persistent
+    def __init__(self,persistent=False,stable=False):
+        self.persistent=persistent;self.stable=stable;self.misses={}
         self.committed=[]
         self.held=[]
     @property
@@ -39,13 +39,13 @@ class SteadyRows:
         current=list(self.committed)
         for new in rows:
             if not ready(new):continue
-            new=anchored(new,self.committed)
+            new=anchored(new,self.committed,self.stable)
             current=[old for old in current if overlap(new.line.box,old.line.box)<.55]
             current.append(new)
         return current
     def complete(self,rows):
-        incoming=[anchored(row,self.committed) for row in rows if ready(row)]
-        keep=[];missing=[]
+        incoming=[anchored(row,self.committed,self.stable) for row in rows if ready(row)]
+        keep=[];missing=[];new_misses={}
         for old in self.committed:
             if any(overlap(old.line.box,new.line.box)>=.55 for new in incoming):
                 continue
@@ -57,7 +57,9 @@ class SteadyRows:
                     keep.append(old)
                 continue
             # One complete scan may miss a character or line; remove it only on a second miss.
-            if old not in self.held:keep.append(old);missing.append(old)
+            count=self.misses.get(old,0)+1
+            if count<(3 if self.stable else 2):
+                keep.append(old);missing.append(old);new_misses[old]=count
         self.committed=incoming+keep
-        self.held=missing
+        self.held=missing;self.misses=new_misses
         return list(self.committed)

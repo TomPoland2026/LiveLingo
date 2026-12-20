@@ -63,6 +63,17 @@ class TranslationMemory:
                 rows=self.db.execute(f"SELECT original,translated FROM translations WHERE source=? AND target=? AND original IN ({placeholders})",(source,target,*chunk))
                 found.update((r[0],r[1]) for r in rows)
         return found
+    def context_snapshot(self,source,target,limit=50000):
+        """Read-only index of recent exact phrases; conflicting variants are ambiguous."""
+        from smart_tools import canonical_phrase
+        with self.lock:
+            rows=self.db.execute("SELECT original,translated FROM translations WHERE source=? AND target=? ORDER BY updated DESC LIMIT ?",(source,target,limit)).fetchall()
+        found={}
+        for original,value in rows:
+            key=canonical_phrase(original)
+            if key not in found:found[key]=value
+            elif found[key]!=value:found[key]=None
+        return found
     def remember(self,source,target,original,translated,cancel=None):
         source,target,original,translated=valid_entry(source,target,original,translated)
         with self.lock,self.db:
