@@ -111,11 +111,31 @@ def play_wave(path,valid=lambda:True,sd=None):
                 output.write(raw)
             if not valid():output.abort()
 
-def render_voice(engine,text,valid):
+def sapi_wave(path,text,voice_id,volume,rate,client=None):
+    """SAPI writes PCM synchronously, avoiding pyttsx3's async file-save race."""
+    if client is None:from comtypes import client
+    voice=client.CreateObject("SAPI.SpVoice")
+    token=client.CreateObject("SAPI.SpObjectToken")
+    token.SetId(str(voice_id))
+    voice.Voice=token
+    voice.Volume=max(0,min(100,round(float(volume)*100)))
+    voice.Rate=max(-10,min(10,round((float(rate)-175)/20)))
+    stream=client.CreateObject("SAPI.SpFileStream")
+    # SAFT22kHz16BitMono; SSFMCreateForWrite; SVSFIsNotXML (synchronous).
+    stream.Format.Type=22
+    stream.Open(str(path),3,False)
+    try:
+        voice.AudioOutputStream=stream
+        voice.Speak(text,16)
+    finally:
+        # Speak without the async flag has returned. Close finalizes WAV.
+        stream.Close()
+
+def render_voice(text,voice_id,volume,rate,valid):
     # SAPI is redirected to a local WAV first. PortAudio/WASAPI playback is
     # then created by the very Python process excluded from capture.
     if not valid():return
     with tempfile.TemporaryDirectory(prefix="LiveLingoVoice-") as folder:
         path=Path(folder)/"voice.wav"
-        engine.save_to_file(text,str(path));engine.runAndWait()
+        sapi_wave(path,text,voice_id,volume,rate)
         if valid():play_wave(path,valid)

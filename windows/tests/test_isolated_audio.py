@@ -54,14 +54,20 @@ class AudioTests(unittest.TestCase):
             iso.play_wave(p,sd=sd)
             self.assertEqual(sd.RawOutputStream.call_args.kwargs["device"],7)
             self.assertEqual(b"".join(x.args[0] for x in stream.write.call_args_list),b"\x00\x01"*1600)
+    def test_sapi_synchronous_stream(self):
+        client=Mock();voice,token,stream=Mock(),Mock(),Mock()
+        client.CreateObject.side_effect=[voice,token,stream]
+        iso.sapi_wave("voice.wav","Hello","local-token",.9,225,client)
+        token.SetId.assert_called_once_with("local-token")
+        stream.Open.assert_called_once_with("voice.wav",3,False)
+        self.assertEqual(voice.AudioOutputStream,stream)
+        voice.Speak.assert_called_once_with("Hello",16)
+        stream.Close.assert_called_once()
     def test_sapi_renders_file_not_external_playback(self):
-        engine=Mock()
-        def save(text,path):Path(path).touch()
-        engine.save_to_file.side_effect=save
-        with patch.object(iso,"play_wave") as play:
-            iso.render_voice(engine,"Hello",lambda:True)
-            engine.save_to_file.assert_called_once();engine.runAndWait.assert_called_once()
-            engine.say.assert_not_called();play.assert_called_once()
+        with patch.object(iso,"sapi_wave") as synth,patch.object(iso,"play_wave") as play:
+            iso.render_voice("Hello","voice-token",1,200,lambda:True)
+            synth.assert_called_once();play.assert_called_once()
+            self.assertEqual(synth.call_args.args[1:],("Hello","voice-token",1,200))
             self.assertFalse(Path(play.call_args.args[0]).exists())
 
 if __name__=="__main__":unittest.main()

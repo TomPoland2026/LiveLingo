@@ -173,18 +173,20 @@ class Speaker:
                     info=(str(voice.id)+" "+str(voice.name)+" "+str(getattr(voice,"languages",[]))).lower()
                     if any(k in info for k in keys) or re.search(r"\b"+re.escape(lang)+r"\b",info):
                         choice=voice;break
-                if choice:engine.setProperty("voice",choice.id)
+                if choice:
+                    if not isolated:engine.setProperty("voice",choice.id)
                 else:
                     failure="Brak zainstalowanego głosu "+LANGUAGES.get(lang,lang)+". Dodaj głos w ustawieniach mowy Windows."
                     # Never synthesize in an unrelated language.
                     continue
-                engine.setProperty("volume",clip(float(volume),0,1));engine.setProperty("rate",int(clip(rate,100,260)))
+                if not isolated:
+                    engine.setProperty("volume",clip(float(volume),0,1));engine.setProperty("rate",int(clip(rate,100,260)))
                 # Do not read source URLs, Wikipedia numeric citations or directional controls.
                 cleaned=re.sub(r"https?://\S+","",text)
                 cleaned=re.sub(r"\[\s*\d+(?:\s*[,–-]\s*\d+)*\s*\]","",cleaned)
                 cleaned="".join(ch for ch in cleaned if unicodedata.category(ch)!="Cf")
                 if cleaned.strip():
-                    if isolated:render_voice(engine,cleaned[:6000],lambda:self.jobs.valid(serial))
+                    if isolated:render_voice(cleaned[:6000],choice.id,volume,rate,lambda:self.jobs.valid(serial))
                     else:engine.say(cleaned[:6000]);engine.runAndWait()
             except Exception as e:
                 failure="Synteza mowy niedostępna: "+str(e)[:180];engine=None

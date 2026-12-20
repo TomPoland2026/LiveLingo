@@ -44,7 +44,7 @@ else:
             assert f.getnframes()>1000,"SAPI produced empty or truncated audio"
             print("Local SAPI voice generated",f.getnframes(),"PCM frames",flush=True)
     with patch.object(iso,"play_wave",side_effect=verify_voice) as play:
-        iso.render_voice(engine,"This is a live translation test.",lambda:True)
+        iso.render_voice("This is a live translation test.",voice.id,1,200,lambda:True)
         play.assert_called_once()
 import sounddevice as sd
 try:iso.wasapi_output(sd)
