@@ -131,9 +131,36 @@ def load_image(path):
 
 class Translator:
     """One bounded worker pool and in-memory translation cache, only sends text."""
-    def __init__(self,source,target,request=None):
+    def __init__(self,source,target,request=None,*,memory=None,offline=False,save=True,on_memory_error=None):
         self.source=source;self.target=target;self.request=request or self._online
         self.cache=OrderedDict();self.lock=threading.Lock()
+        self.memory=memory;self.offline=offline;self.save=save;self.on_memory_error=on_memory_error
+        self.memory_failed=False
+    def _memory_error(self,error):
+        with self.lock:
+            first=not self.memory_failed
+            self.memory_failed=True
+        if first and self.on_memory_error:self.on_memory_error(str(error))
+    def _cache_value(self,key,value):
+        self.cache[key]=value;self.cache.move_to_end(key)
+        if len(self.cache)>1500:self.cache.popitem(last=False)
+    def cached_many(self,texts):
+        keys=list(dict.fromkeys(t.strip() for t in texts));found={}
+        with self.lock:
+            for key in keys:
+                if key in self.cache:
+                    found[key]=self.cache[key];self.cache.move_to_end(key)
+        missing=[key for key in keys if key not in found]
+        if self.memory and missing:
+            try:stored=self.memory.lookup_many(self.source,self.target,missing)
+            except Exception as e:self._memory_error(e)
+            else:
+                found.update(stored)
+                with self.lock:
+                    for key,value in stored.items():self._cache_value(key,value)
+        if self.source==self.target:
+            found.update((key,key) for key in keys if key not in found)
+        return found
     def _online(self,text):
         if self.source==self.target:return text
         pieces=[];start=0
@@ -155,14 +182,16 @@ class Translator:
     def translate(self,text,cancel):
         if cancel.is_set():raise InterruptedError("Anulowano.")
         key=text.strip()
-        with self.lock:
-            if key in self.cache:
-                val=self.cache.pop(key);self.cache[key]=val;return val
+        cached=self.cached_many([key])
+        if key in cached:return cached[key]
+        if self.offline:raise RuntimeError("Brak tłumaczenia w pamięci (tryb offline).")
         result=str(self.request(key)).strip()
         if not result:raise ValueError("Pusta odpowiedź.")
-        with self.lock:
-            self.cache[key]=result
-            if len(self.cache)>1500:self.cache.popitem(last=False)
+        if cancel.is_set():raise InterruptedError("Anulowano.")
+        if self.memory and self.save:
+            try:result=self.memory.remember(self.source,self.target,key,result,cancel)
+            except Exception as e:self._memory_error(e)
+        with self.lock:self._cache_value(key,result)
         return result
     def rows(self,lines,cancel,limit=120,on_progress=None):
         """Return rows in OCR order, optionally reporting finished lines while others translate."""
@@ -174,13 +203,14 @@ class Translator:
             try:return self.translate(text,cancel),""
             except Exception as e:return "",str(e)
         if cancel.is_set():raise InterruptedError("Anulowano.")
-        # Publish known text and discard stale overlay boxes before waiting on a new request.
-        with self.lock:
-            for key in unique:
-                if key.strip() in self.cache:
-                    val=self.cache.pop(key.strip());self.cache[key.strip()]=val
-                    values[key]=(val,"")
+        # Resolve all local hits before occupying network workers.
+        cached=self.cached_many(unique)
+        for key in unique:
+            if key.strip() in cached:values[key]=(cached[key.strip()],"")
         pending=[text for text in unique if text not in values]
+        if self.offline:
+            for key in pending:values[key]=("","Brak tłumaczenia w pamięci (tryb offline).")
+            return snapshot(),skipped
         if pending:
             if on_progress and not cancel.is_set():on_progress(snapshot(),skipped)
             last_progress=0.0

@@ -3,10 +3,12 @@ import sys
 import os
 from pathlib import Path
 import threading
+import tempfile
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from PIL import Image,ImageDraw,ImageFont
 from native_ocr import NativeEngine
 from visual_core import normalize_lines,render,Row,Translator
+from translation_memory import TranslationMemory
 fontpath=Path(os.environ["WINDIR"])/"Fonts"/"arial.ttf"
 def test_image(engine,size,position,text,font_size):
     image=Image.new("RGB",size,"white")
@@ -24,6 +26,17 @@ def test_image(engine,size,position,text,font_size):
     result=render(image,[Row(row,"Otwórz ekwipunek")])
     assert result.overlay.getchannel("A").getbbox() is not None
     assert result.image.getpixel((0,0))==image.getpixel((0,0))
+    with tempfile.TemporaryDirectory() as test_dir:
+        path=Path(test_dir)/"memory.sqlite3"
+        memory=TranslationMemory(path);memory.remember("en","pl",row.text,"Otwórz ekwipunek");memory.close()
+        memory=TranslationMemory(path)
+        try:
+            def no_network(text):raise AssertionError("Offline used network")
+            translated,_=Translator("en","pl",no_network,memory=memory,offline=True).rows([row],threading.Event())
+            assert translated[0].translation=="Otwórz ekwipunek"
+            assert render(image,translated).overlay.getchannel("A").getbbox() is not None
+        finally:memory.close()
+    print("Real Windows OCR to persisted offline translation passed")
 with NativeEngine("en") as engine:
     langs=engine.languages();print("OCR languages:",langs)
     assert any(l["Tag"].startswith("en") for l in langs),langs

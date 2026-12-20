@@ -1,4 +1,4 @@
-# Torstein Visual Translator 1.5.1 — Windows (wersja testowa)
+# Torstein Visual Translator 1.6 — Windows (wersja testowa)
 
 Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyciu lokalnego Torstein OCR (Windows.Media.Ocr), tłumaczy go i umieszcza w obszarach wykrytych przez OCR.
 
@@ -8,6 +8,15 @@ Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyci
 2. Uruchom `START.bat`. Windows 10/11 x64. Jeśli nie masz Python 3.12 x64 z Tkinter, launcher zaproponuje instalację oficjalnego, podpisanego instalatora do profilu użytkownika. Pillow, Windows Capture i wymagane biblioteki (około 52 MB dodatkowego pobrania) są instalowane automatycznie z PyPI z weryfikacją skrótów. Nie wymaga instalacji Tesseracta ani uprawnień administratora.
 3. Domyślnie angielski → polski. Wybierz inny język, jeśli potrzebujesz. Program sam sprawdzi dostępność OCR przed tłumaczeniem. Gdy zabraknie modelu, wybierz **Tak** i potwierdź zgodę administratora w Windows (UAC). Instalator pobierze wyłącznie wymagane oficjalne składniki Basic i OCR przez Windows Update, bez zmieniania języka wyświetlania. W razie potrzeby program poprosi o restart. Przycisk **Języki OCR Windows** wyświetla teraz stan zainstalowanych modeli i umożliwia instalację wybranego. Polski OCR nie jest potrzebny, jeśli jedynie tłumaczysz na polski.
 4. Przy pierwszym tłumaczeniu aplikacja pyta o zgodę na wysłanie odczytanych napisów do usługi Google Translate. OCR działa lokalnie; nie wysyła zdjęć ani zrzutów ekranu. Nie wpisuj danych poufnych w tłumaczonych obszarach.
+
+## Nowość 1.6 – pamięć tłumaczeń i offline
+
+- **Zapamiętuj tłumaczenia** jest domyślnie włączone. Udane tłumaczenia są zapisywane lokalnie w SQLite, także przy tłumaczeniu obrazów, PDF, nakładki stałej, ciągłej i szybkiego okna. Nie zapisujemy obrazów ani źródeł zrzutu. Baza pozostaje po zamknięciu programu, ponownym uruchomieniu komputera i rozpakowaniu kolejnej wersji: `%LOCALAPPDATA%\TorsteinApps\TorsteinVisualTranslator\translation_memory.sqlite3`.
+- Gdy OCR ponownie odczyta ten sam tekst dla tej samej pary języków, program od razu korzysta z bazy zamiast usługi sieciowej. AUTO ma oddzielną pamięć od jawnie wybranych języków. Dopasowanie jest dokładne (po usunięciu skrajnych spacji), nie zgaduje podobnych tekstów. OCR nadal wymaga czasu; drobna zmiana tekstu może wymagać nowego tłumaczenia.
+- **Tylko offline** nie wysyła zapytań do usługi tłumaczeń. Nieznane wiersze pozostają oryginalne. To nie jest pobierany model tłumaczenia: nowe teksty wymagają trybu online. Pierwsza instalacja aplikacji i brakującego OCR mogą wymagać Internetu.
+- **Pamięć / historia** pozwala przeglądać z paginacją, szukać w oryginałach i tłumaczeniach, filtrować pary języków, poprawiać pojedyncze wpisy, usuwać zaznaczone lub całą bazę. Zarządzanie dostępne po zatrzymaniu tłumaczenia. Poprawki obowiązują w kolejnych sesjach.
+- **Eksport JSON** zapisuje kopię wszystkich wpisów, a **Import JSON** scala ją bez nadpisywania istniejących wpisów/korekt. Import przyjmuje poprawny eksport do 50 MB i 100 000 wpisów. Przełączniki są zapamiętywane. Odznaczenie zapamiętywania wyłącza zapis nowych wyników, ale odczyt bazy nadal działa.
+- Baza oraz eksport zawierają zwykły tekst, nie są szyfrowane przez aplikację. Nie tłumacz poufnych obszarów z włączonym zapisem. Możesz wyłączyć zapamiętywanie i usunąć zapisane wpisy.
 
 ## Tłumaczenie zdjęć
 

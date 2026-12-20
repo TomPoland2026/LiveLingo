@@ -16,6 +16,16 @@ class LiveTranslations:
         for text,future in list(self.futures.items()):
             if text not in active and future.cancel():del self.futures[text]
         self.errors={k:v for k,v in self.errors.items() if k in active}
+        # Database hits bypass the network queue even if all workers are blocked.
+        missing=[text for text in active if text not in self.values]
+        cached=self.translator.cached_many(missing)
+        for text in missing:
+            if text.strip() in cached:
+                self.values[text]=cached[text.strip()]
+                self.errors.pop(text,None)
+                if len(self.values)>1500:self.values.popitem(last=False)
+            elif self.translator.offline:
+                self.errors[text]=("Brak tłumaczenia w pamięci (tryb offline).",float("inf"))
     def poll(self):
         now=time.monotonic()
         for text,future in list(self.futures.items()):
@@ -29,7 +39,7 @@ class LiveTranslations:
         active=list(dict.fromkeys(l.text for l in self.lines))
         for text in active:
             if len(self.futures)>=self.max_pending or self.cancel.is_set():break
-            if text in self.values or text in self.futures:continue
+            if self.translator.offline or text in self.values or text in self.futures:continue
             if text in self.errors and self.errors[text][1]>now:continue
             self.errors.pop(text,None)
             self.futures[text]=self.pool.submit(self.translator.translate,text,self.cancel)

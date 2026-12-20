@@ -19,6 +19,8 @@ from overlay_hotkeys import OverlayHotkeys
 from capture_mode import capture_screen,compositor_sync,color_matches,affinity,PROBE_BASE,PROBE_MARK
 from fast_capture import list_windows,target_exists,target_active,activate,bounds_candidates,match_bounds
 from fast_window import run_window
+from translation_memory import TranslationMemory
+from memory_ui import HistoryDialog
 from visual_core import LANGUAGES,Line,Row,Translator,normalize_lines,render,load_image
 
 BG="#101824";PANEL="#1a2636";FIELD="#253447";FG="#eef3fa";MUTED="#9db0c7";ACCENT="#66e4c5";KEY="#ff00ff"
@@ -77,11 +79,21 @@ class Preview(ttk.Frame):
         self.photo=ImageTk.PhotoImage(img);c.create_image(w//2,h//2,image=self.photo,anchor="center")
 
 class App:
-    def __init__(self,root):
-        self.root=root;self.root.title("Torstein Visual Translator 1.5.1");self.root.geometry("1180x790");self.root.minsize(890,660)
+    def __init__(self,root,memory_path=None):
+        self.root=root;self.root.title("Torstein Visual Translator 1.6");self.root.geometry("1180x790");self.root.minsize(890,660)
         self.root.configure(bg=BG);self.root.protocol("WM_DELETE_WINDOW",self.close)
         self.events=queue.Queue();self.job=None;self.thread=None;self.live=False;self.region=None;self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None;self.overlay_item=None;self.overlay_digest=None;self.capture_stable=False;self.overlay_hwnd=None;self.pin_requests=None;self.hotkeys=None;self.fast_target=None;self.fast_rect=None;self.fast_visible=False
         self.original=None;self.result=None;self.source_name="obraz";self.input_path=None;self.consent=False;self.installing=False;self.closing=False;self.selection=None;self.controls=[];self.pending_auto=False;self.load_serial=0
+        self.memory=None;self.memory_problem="";self.history_dialog=None
+        try:
+            self.memory=TranslationMemory(memory_path)
+            save_pref=self.memory.preference("save",True);offline_pref=self.memory.preference("offline",False)
+        except Exception as e:
+            self.memory_problem="Pamięć niedostępna: "+str(e);save_pref=False;offline_pref=False
+            if self.memory:self.memory.close()
+            self.memory=None
+        self.save_memory=tk.BooleanVar(value=save_pref);self.offline_mode=tk.BooleanVar(value=offline_pref)
+        self.memory_notice=tk.StringVar(value=self.memory_problem or "Pamięć lokalna • zapis na tym komputerze")
         self.build();self.root.after(25,self.dispatch);self.root.bind("<Map>",self.on_map,add="+")
     def build(self):
         st=ttk.Style(self.root);st.theme_use("clam")
@@ -152,6 +164,12 @@ class App:
         fast_tools=ttk.Frame(outer);fast_tools.pack(fill="x",pady=(0,8))
         self.fast_button=button(fast_tools,"⚡ Szybkie tłumaczenie okna",self.choose_fast_window,True)
         ttk.Label(fast_tools,text="Ciągły OCR bez ukrywania nakładki • wybierz okno programu lub gry",style="Muted.TLabel").pack(side="left",padx=(4,0))
+        memory_tools=ttk.Frame(outer);memory_tools.pack(fill="x",pady=(0,6))
+        self.history_button=button(memory_tools,"Pamięć / historia",self.open_history)
+        for label,var in [("Zapamiętuj tłumaczenia",self.save_memory),("Tylko offline",self.offline_mode)]:
+            c=ttk.Checkbutton(memory_tools,text=label,variable=var,command=self.save_preferences)
+            c.pack(side="left",padx=(0,12));self.controls.append((c,"normal"))
+        ttk.Label(memory_tools,textvariable=self.memory_notice,style="Muted.TLabel",wraplength=365).pack(side="left",fill="x",expand=True)
         previews=ttk.Panedwindow(outer,orient="horizontal");previews.pack(fill="both",expand=True)
         self.left=Preview(previews,"ORYGINAŁ");self.right=Preview(previews,"TŁUMACZENIE W OBRAZIE")
         previews.add(self.left,weight=1);previews.add(self.right,weight=1)
@@ -164,6 +182,23 @@ class App:
         self.status=tk.StringVar(value="Gotowy. Wybierz obraz lub zaznacz obszar ekranu.");ttk.Label(row,textvariable=self.status,style="Muted.TLabel",wraplength=820).pack(side="left",fill="x",expand=True)
         self.progress=ttk.Progressbar(row,mode="indeterminate",length=110);self.progress.pack(side="right")
         self.set_busy(False)
+    def open_history(self):
+        if self.job:return
+        if not self.memory:
+            messagebox.showwarning("Pamięć tłumaczeń",self.memory_problem or "Pamięć niedostępna.",parent=self.root);return
+        if self.history_dialog and self.history_dialog.window.winfo_exists():
+            self.history_dialog.window.lift();return
+        self.history_dialog=HistoryDialog(self.root,self.memory)
+    def save_preferences(self):
+        if not self.memory:return
+        try:
+            self.memory.set_preference("save",self.save_memory.get())
+            self.memory.set_preference("offline",self.offline_mode.get())
+        except Exception as e:self.memory_notice.set("Nie zapisano ustawień: "+str(e))
+    def new_translator(self,source,target):
+        # Snapshot Tk variables on the GUI thread before starting any worker.
+        return Translator(source,target,memory=self.memory,offline=self.offline_mode.get(),save=self.save_memory.get(),
+                          on_memory_error=lambda error:self.post(self.memory_notice.set,"Błąd pamięci • "+error))
     def msg(self,text):self.status.set(text)
     def set_busy(self,yes):
         for control,state in self.controls:control.configure(state="disabled" if yes else state)
@@ -181,8 +216,9 @@ class App:
         except Exception as e:self.msg(str(e))
         self.root.after(25,self.dispatch)
     def allow(self):
+        if self.offline_mode.get():return True
         if self.consent:return True
-        self.consent=messagebox.askyesno("Tłumaczenie online","Rozpoznawanie odbywa się lokalnie. Wyłącznie odczytany tekst zostanie wysłany do publicznej usługi Google Translate; obraz nie jest wysyłany. Usługa może mieć limity. Kontynuować?",parent=self.root)
+        self.consent=messagebox.askyesno("Tłumaczenie online","Rozpoznawanie odbywa się lokalnie. Wyłącznie odczytany tekst zostanie wysłany do publicznej usługi Google Translate; obraz nie jest wysyłany. Usługa może mieć limity. Gdy zapamiętywanie jest włączone, teksty i tłumaczenia są zapisywane lokalnie w pamięci programu. Kontynuować?",parent=self.root)
         return self.consent
     def settings(self):
         source=code(self.src.get());target=code(self.dst.get());ocr=code(self.ocr.get()) if source=="auto" else source
@@ -348,10 +384,10 @@ class App:
         if self.original is None:messagebox.showinfo("Obraz","Najpierw otwórz obraz lub zaznacz ekran.");return
         if checked_tag is None:self.check_language(self.translate_image);return
         if not self.allow():return
-        source,target,ocr,style=self.settings();ocr=checked_tag;img=self.original.copy()
+        source,target,ocr,style=self.settings();ocr=checked_tag;img=self.original.copy();translator=self.new_translator(source,target)
         def run(token):
             with NativeEngine(ocr,token) as engine:
-                result=self.process(engine,Translator(source,target),img,token,style,120,lambda r:self.post(self.show_result,token,img,r,True))
+                result=self.process(engine,translator,img,token,style,120,lambda r:self.post(self.show_result,token,img,r,True))
             if not token.is_set():self.post(self.show_result,token,img,result)
         self.launch_job(run,"Rozpoznaję tekst i tłumaczę wiersze…")
     def show_result(self,token,img,result,partial=False):
@@ -360,7 +396,7 @@ class App:
         if not self.live or self.root.state()!="iconic":self.left.set(img);self.right.set(result.image)
         errs=sum(bool(row.error) for row in result.rows)
         translated=sum(not row.error and row.translation!=row.line.text for row in result.rows)
-        self.msg(("Tłumaczenie w toku • " if partial else "")+f"OCR: {len(result.rows)} wierszy • przetłumaczono {translated}"+(f" • błędy: {errs} (oryginał zachowany)" if errs else "")+(f" • pominięto {result.skipped} – wybierz mniejszy obszar" if result.skipped else ""))
+        self.msg(("OFFLINE • " if self.offline_mode.get() else "")+("Tłumaczenie w toku • " if partial else "")+f"OCR: {len(result.rows)} wierszy • przetłumaczono {translated}"+((f" • brak w pamięci: {errs} (oryginał zachowany)" if self.offline_mode.get() else f" • błędy: {errs} (oryginał zachowany)") if errs else "")+(f" • pominięto {result.skipped} – wybierz mniejszy obszar" if result.skipped else ""))
     def change_opacity(self,*args):
         value=int(self.opacity.get());self.opacity_label.configure(text=f"{value}%")
         if self.overlay:
@@ -475,6 +511,7 @@ class App:
         if checked_tag is None:self.check_language(self.start_live);return
         if not self.allow():return
         source,target,ocr,style=self.settings();ocr=checked_tag;region=self.region;period=float(self.interval.get().split()[0].replace(",","."))
+        translator=self.new_translator(source,target)
         pinned=self.mode.get()==MODE_PIN
         keep=self.mode.get()==MODE_KEEP
         try:
@@ -492,7 +529,6 @@ class App:
         if pinned:
             requests=self.pin_requests
             def pin_run(token):
-                translator=Translator(source,target)
                 def translate(img):
                     with NativeEngine(ocr,token) as engine:
                         return self.process(engine,translator,img,token,style,120)
@@ -504,7 +540,7 @@ class App:
             self.hotkeys.start()
             return
         def run(token):
-            translator=Translator(source,target);last=None;last_error=False;retry_at=0.0
+            last=None;last_error=False;retry_at=0.0
             steady=SteadyRows(persistent=keep);tiles={}
             with NativeEngine(ocr,token) as engine:
                 while not token.is_set():
@@ -559,7 +595,7 @@ class App:
             messagebox.showwarning("Szybkie tłumaczenie","Wybrane okno już nie istnieje.",parent=self.root);return
         if checked_tag is None:self.check_language(lambda tag:self.start_fast_window(target,tag));return
         if not self.allow():return
-        source,destination,_,style=self.settings()
+        source,destination,_,style=self.settings();translator=self.new_translator(source,destination)
         try:
             self.region=bounds_candidates(target)[0]
             self.make_overlay();self.overlay.withdraw()
@@ -572,7 +608,7 @@ class App:
         def run(token):
             run_window(token,target,source,destination,checked_tag,style,
                        lambda img,result,pending:self.post(self.fast_result,token,target,img,result,pending),
-                       lambda message:self.post(self.fast_status,token,message))
+                       lambda message:self.post(self.fast_status,token,message),translator=translator)
         self.launch_job(run,"Szybkie tłumaczenie okna: uruchamiam przechwytywanie…")
         self.hotkeys=OverlayHotkeys(lambda action:self.post(self.pin_hotkey,action));self.hotkeys.start()
         self.root.after(120,lambda:activate(target) if self.fast_target==target else None)
@@ -614,11 +650,11 @@ class App:
         self.move_fast_overlay(rect)
         self.overlay_result(token,img,result,pending)
         self.fast_visibility(self.root.state()=="iconic" and target_active(target))
-        self.msg("Szybkie OCR • "+("tłumaczę nowe wiersze…" if pending else f"{len(result.rows)} wierszy • Ctrl+Alt+F9: zatrzymaj"))
+        self.msg(("OFFLINE • " if self.offline_mode.get() else "")+"Szybkie OCR • "+("tłumaczę nowe wiersze…" if pending else f"{len(result.rows)} wierszy • {sum(bool(r.error) for r in result.rows)} bez tłumaczenia • Ctrl+Alt+F9: zatrzymaj"))
     def publish_pin(self,token,img,result):
         if self.job is not token or token.is_set() or self.pin_requests is None:return
         if result.overlay.getchannel("A").getbbox() is None:
-            self.pin_failed(token,"Brak nowych przetłumaczonych napisów.")
+            self.pin_failed(token,"Brak tłumaczeń w pamięci lub brak nowych napisów." if self.offline_mode.get() else "Brak nowych przetłumaczonych napisów.")
             return
         self.overlay_result(token,img,result)
         self.progress.stop()
@@ -687,8 +723,14 @@ class App:
         else:self.root.destroy()
 
 def main():
-    dpi_aware();root=tk.Tk();app=App(root)
-    if "--smoke-ui" in sys.argv:
+    dpi_aware();root=tk.Tk()
+    smoke="--smoke-ui" in sys.argv
+    if smoke:
+        import tempfile
+        tmp=tempfile.TemporaryDirectory(prefix="torstein-memory-test-")
+        app=App(root,Path(tmp.name)/"test.sqlite3")
+    else:app=App(root)
+    if smoke:
         img=Image.new("RGB",(640,300),"#21364a")
         result=render(img,[Row(Line("Welcome",(60,65,390,110)),"Witaj")])
         app.loaded(img,"demo",auto=False);app.result=result;app.right.set(result.image);root.update_idletasks();root.update()
@@ -696,6 +738,15 @@ def main():
         # The default automations are enabled, but can independently be turned off.
         assert app.auto_images.get() and app.auto_screen.get()
         assert "Szybkie tłumaczenie" in app.fast_button.cget("text")
+        assert app.save_memory.get() and not app.offline_mode.get()
+        app.memory.remember("en","pl","Welcome","Witaj")
+        app.open_history();root.update()
+        assert len(app.history_dialog.tree.get_children())==1
+        app.history_dialog.close();root.update()
+        app.offline_mode.set(True);app.save_preferences()
+        assert app.allow() and app.new_translator("en","pl").translate("Welcome",threading.Event())=="Witaj"
+        app.offline_mode.set(False);app.save_preferences()
+        print("Memory UI, history and offline hit verified")
         image_calls=[];real_translate=app.translate_image
         app.translate_image=lambda: image_calls.append(True)
         app.loaded(img,"automatic demo");root.update()
@@ -762,6 +813,6 @@ def main():
             assert app.overlay is None and app.pin_requests is None and app.hotkeys is None
             app.capture=saved_capture;app.process=saved_process
         print("Torstein Visual Translator UI initialized")
-        root.destroy();return
+        root.destroy();app.memory.close();tmp.cleanup();return
     root.mainloop()
 if __name__=="__main__":main()

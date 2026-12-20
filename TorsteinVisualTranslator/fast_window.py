@@ -9,7 +9,7 @@ from native_ocr import NativeEngine
 from steady_overlay import SteadyRows
 from visual_core import Translator,normalize_lines,render
 
-def run_window(cancel,target,source,destination,ocr,style,publish,status):
+def run_window(cancel,target,source,destination,ocr,style,publish,status,translator=None):
     # Capture and OCR only hold the newest frame. No stale frame FIFO.
     recognized=LatestFrame()
     producer_stop=threading.Event()
@@ -70,7 +70,7 @@ def run_window(cancel,target,source,destination,ocr,style,publish,status):
             # Preserve a specific failure already reported to the consumer.
             if not recognized.snapshot()[2]:recognized.finish()
     worker=threading.Thread(target=produce,daemon=True);worker.start()
-    scheduler=LiveTranslations(Translator(source,destination),cancel)
+    scheduler=LiveTranslations(translator or Translator(source,destination),cancel)
     steady=SteadyRows();tiles={};revision=-1;fingerprint=None;current=None;size=None
     try:
         while not cancel.is_set():
