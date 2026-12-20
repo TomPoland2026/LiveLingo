@@ -1,0 +1,42 @@
+"""Actual Windows WinRT OCR and PDF tests. Translation is tested independently."""
+import sys
+import os
+from pathlib import Path
+import threading
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from PIL import Image,ImageDraw,ImageFont
+from native_ocr import NativeEngine
+from visual_core import normalize_lines,render,Row,Translator
+fontpath=Path(os.environ["WINDIR"])/"Fonts"/"arial.ttf"
+def test_image(engine,size,position,text,font_size):
+    image=Image.new("RGB",size,"white")
+    draw=ImageDraw.Draw(image)
+    draw.text(position,text,fill="black",font=ImageFont.truetype(str(fontpath),font_size))
+    data=engine.recognize(image)
+    print("OCR raw:",data)
+    assert (data["width"],data["height"])==size,data
+    lines=normalize_lines(data["lines"],size)
+    row=next(l for l in lines if text.casefold() in l.text.casefold())
+    x,y,r,b=row.box
+    assert abs(x-position[0])<font_size*.8,(row,position)
+    assert position[1]-10<=y<=position[1]+font_size*1.5,(row,position)
+    assert r<=size[0] and b<=size[1],row
+    result=render(image,[Row(row,"Otwórz ekwipunek")])
+    assert result.overlay.getchannel("A").getbbox() is not None
+    assert result.image.getpixel((0,0))==image.getpixel((0,0))
+with NativeEngine("en") as engine:
+    langs=engine.languages();print("OCR languages:",langs)
+    assert any(l["Tag"].startswith("en") for l in langs),langs
+    test_image(engine,(1400,300),(80,40),"Open the inventory",48)
+    test_image(engine,(5500,700),(3000,200),"Welcome to the city",120)
+    image=engine.pdf_image(Path(__file__).with_name("two_pages.pdf"),2)
+    result=engine.recognize(image)
+    print("PDF result:",result)
+    assert "second page" in " ".join(line["text"] for line in result["lines"]).casefold()
+print("Windows native geometry and PDF passed")
+try:
+    result=Translator("en","pl").translate("Good morning",threading.Event())
+    print("Online endpoint returned:",result)
+    assert result.casefold()!="good morning"
+except Exception as error:
+    print("External translation provider unavailable or unexpected during CI:",error)

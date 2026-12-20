@@ -1,0 +1,55 @@
+name: Torstein Visual Translator - Windows preview
+on:
+  push:
+    branches: [torstein-visual-translator-preview-1.0]
+    paths:
+      - 'TorsteinVisualTranslator/**'
+      - '.github/workflows/publish-visual-translator.yml'
+      - 'downloads/Torstein_Visual_Translator_1.0_Windows.zip'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install pinned dependency
+        working-directory: TorsteinVisualTranslator
+        run: |
+          python -m pip --isolated install --require-hashes --no-deps --only-binary=:all: -r requirements.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Core tests
+        working-directory: TorsteinVisualTranslator
+        run: python -m unittest discover -s tests -v
+      - name: Real Windows OCR layout and PDF
+        working-directory: TorsteinVisualTranslator
+        run: python tests/native_integration.py
+      - name: Windows UI and overlay initialization
+        working-directory: TorsteinVisualTranslator
+        run: python app.py --smoke-ui
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish tested preview separately from LiveLingo
+        working-directory: downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          unzip -tq Torstein_Visual_Translator_1.0_Windows.zip
+          sha256sum Torstein_Visual_Translator_1.0_Windows.zip > SHA256SUMS-Visual-Translator.txt
+          gh release create torstein-visual-translator-v1.0-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "Torstein Visual Translator 1.0 — Windows (preview)" --notes "Samodzielny program: obraz, PDF, kamera i nakładka z tłumaczeniem na ekranie. Torstein OCR działa lokalnie; tłumaczenie online. Testy OCR, geometrii, PDF oraz inicjalizacji GUI na Windows. Zachowanie w grach i fizyczna kamera wymagają lokalnego sprawdzenia. LiveLingo i dotychczasowe wydania pozostają bez zmian." Torstein_Visual_Translator_1.0_Windows.zip SHA256SUMS-Visual-Translator.txt

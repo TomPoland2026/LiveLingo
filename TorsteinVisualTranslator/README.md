@@ -1,0 +1,43 @@
+# Torstein Visual Translator 1.0 — Windows (wersja testowa)
+
+Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyciu lokalnego Torstein OCR (Windows.Media.Ocr), tłumaczy go i umieszcza w obszarach wykrytych przez OCR.
+
+## Uruchomienie
+
+1. Rozpakuj cały ZIP w osobnym folderze.
+2. Uruchom `START.bat`. Windows 10/11 x64. Jeśli nie masz Python 3.12 x64 z Tkinter, launcher zaproponuje instalację oficjalnego, podpisanego instalatora do profilu użytkownika. Pillow jest pobierany z PyPI z weryfikacją skrótu. Nie wymaga instalacji Tesseracta ani uprawnień administratora.
+3. Domyślnie angielski → polski. Wybierz inny język, jeśli potrzebujesz. Gdy zabraknie modelu OCR, kliknij **Języki OCR Windows** i dodaj pakiet z rozpoznawaniem tekstu w ustawieniach Windows.
+4. Przy pierwszym tłumaczeniu aplikacja pyta o zgodę na wysłanie odczytanych napisów do usługi Google Translate. OCR działa lokalnie; nie wysyła zdjęć ani zrzutów ekranu. Nie wpisuj danych poufnych w tłumaczonych obszarach.
+
+## Tłumaczenie zdjęć
+
+- Otwórz obraz PNG/JPG/WebP/BMP/TIFF, wklej obraz ze schowka lub wybierz stronę PDF.
+- Możesz też wybrać **Aparat**, aby wykonać jedno zdjęcie domyślną kamerą Windows (wymaga zgody systemowej). Alternatywnie użyj aplikacji Aparat Windows i wczytaj zdjęcie.
+- Kliknij **Tłumacz obraz**. Oryginał jest w lewym panelu, wynik w prawym.
+- **Zapisz obraz PNG / JPG** zapisuje oddzielny plik. Można skopiować tekst lub zapisać TXT.
+
+## Nakładka na żywo
+
+1. Otwórz grę, film, przeglądarkę lub aplikację.
+2. W Visual Translator wybierz **Zaznacz ekran** i przeciągnij prostokąt wokół obszaru tekstu na głównym monitorze.
+3. Kliknij **Nakładka na żywo**. Panel zostanie zminimalizowany, a nakładka będzie odświeżać przetłumaczone napisy we wskazanym obszarze; przepuszcza kliknięcia do aplikacji pod spodem.
+4. Przywróć panel z paska zadań, aby wstrzymać skanowanie, i kliknij **Zatrzymaj**. Zminimalizuj ponownie, aby wznowić bez zatrzymywania.
+5. Możesz zmienić odstęp skanowania i krycie. W grach wybierz tryb okna lub pełnego ekranu bez ramek.
+
+## Jak działa i ograniczenia
+
+- Tło jest przybliżane kolorem otoczenia lub jednolitym jasnym/ciemnym prostokątem. To nie jest rekonstrukcja tekstury obrazu ani generatywne usuwanie tekstu.
+- Tłumaczenie jest dopasowywane rozmiarem fontu do wykrytego wiersza. Bardzo długie tłumaczenia mogą być ciasne; pionowy i obrócony tekst nie są zoptymalizowane. Niska rozdzielczość może utrudnić OCR.
+- Obsługiwanych jest 21 języków tłumaczenia; rozpoznawanie wymaga odpowiedniego pakietu Windows. Tryb AUTO wykrywa język w serwisie tłumaczeń, ale model OCR nadal wybiera użytkownik.
+- Tłumaczenie wymaga Internetu. Publiczny endpoint Google Translate nie jest gwarantowaną usługą API i może zwrócić ograniczenie, błąd lub zostać zmieniony. W przypadku błędu tekst oryginalny nie jest zasłaniany. 
+- Nakładka pracuje na głównym monitorze, nie modyfikuje innych programów i nie nagrywa dźwięku. Niektóre gry, chronione materiały, ekskluzywny pełny ekran i aplikacje blokujące zrzuty mogą być niedostępne. Podczas skanowania nakładka jest na krótko ukrywana (możliwy efekt migotania). Opóźnienie zależy od liczby tekstów i sieci.
+- Jednorazowe tłumaczenie obejmuje maks. 120 wierszy, skan na żywo maks. 40. Wybierz mniejszy obszar, jeśli tekstu jest więcej. Wyniki starszych tłumaczeń są chwilowo cache'owane w RAM.
+- Kamera to pojedyncze zdjęcie, a PDF – jedna strona jako obraz. Nie jest to edytor PDF ani transmisja wideo z kamery.
+- Wersja preview: rzeczywisty sprzęt kamery i zachowanie w poszczególnych grach wymagają lokalnych testów.
+
+## Kod i testy
+
+Python 3.12, Tkinter, Pillow, Windows PowerShell 5.1 i Windows Runtime. 
+`python -m unittest discover -s tests -v` sprawdza geometrię, renderowanie, zachowanie oryginału przy błędzie i cache.
+`python tests/native_integration.py` na Windows wykonuje prawdziwe OCR, przeskalowane OCR i OCR strony PDF; test publicznej usługi tłumaczeń jest informacyjny.
+`python app.py --smoke-ui` uruchamia okno, podgląd i inicjuje nakładkę.

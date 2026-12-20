@@ -1,0 +1,388 @@
+"""Torstein Visual Translator — standalone Windows spatial OCR translator."""
+from __future__ import annotations
+import ctypes
+import hashlib
+import os
+from pathlib import Path
+import queue
+import sys
+import threading
+import time
+import tkinter as tk
+from tkinter import ttk,filedialog,messagebox,simpledialog
+from PIL import Image,ImageTk,ImageGrab
+from native_ocr import NativeEngine
+from visual_core import LANGUAGES,Line,Row,Translator,normalize_lines,render,load_image
+
+BG="#101824";PANEL="#1a2636";FIELD="#253447";FG="#eef3fa";MUTED="#9db0c7";ACCENT="#66e4c5";KEY="#ff00ff"
+SRC_OPTIONS=["Automatycznie (język tekstu)"]+[f"{name} ({code})" for code,name in LANGUAGES.items()]
+DST_OPTIONS=SRC_OPTIONS[1:]
+OCR_OPTIONS=["Domyślny język Windows"]+DST_OPTIONS
+STYLES={"Dopasuj do obrazu":"auto","Ciemne tło":"dark","Jasne tło":"light"}
+
+def code(value):
+    return value.rsplit("(",1)[-1].rstrip(")") if value.endswith(")") and not value.startswith("Automatycznie") else "auto"
+
+def dpi_aware():
+    if sys.platform=="win32":
+        try:ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+        except Exception:
+            try:ctypes.windll.user32.SetProcessDPIAware()
+            except Exception:pass
+
+def configure_overlay(w):
+    if sys.platform!="win32":return
+    u=ctypes.windll.user32
+    u.GetAncestor.argtypes=[ctypes.c_void_p,ctypes.c_uint];u.GetAncestor.restype=ctypes.c_void_p
+    hwnd=u.GetAncestor(w.winfo_id(),2) or w.winfo_id()
+    u.GetWindowLongW.argtypes=[ctypes.c_void_p,ctypes.c_int];u.GetWindowLongW.restype=ctypes.c_long
+    u.SetWindowLongW.argtypes=[ctypes.c_void_p,ctypes.c_int,ctypes.c_long]
+    style=u.GetWindowLongW(hwnd,-20)
+    # Layered + mouse transparent + no activation + no taskbar entry.
+    u.SetWindowLongW(hwnd,-20,style|0x80000|0x20|0x08000000|0x80)
+    u.SetWindowPos.argtypes=[ctypes.c_void_p,ctypes.c_void_p,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_uint]
+    u.SetWindowPos(hwnd,ctypes.c_void_p(-1),0,0,0,0,0x0001|0x0002|0x0010|0x0020)
+    if u.GetWindowLongW(hwnd,-20)&0x80020 != 0x80020:raise RuntimeError("Nie można włączyć bezpiecznej nakładki przepuszczającej kliknięcia.")
+    try:u.SetWindowDisplayAffinity(hwnd,0x11)
+    except Exception:pass
+
+class Preview(ttk.Frame):
+    def __init__(self,parent,title):
+        super().__init__(parent,style="Panel.TFrame",padding=9)
+        ttk.Label(self,text=title,style="PanelTitle.TLabel").pack(anchor="w",pady=(0,8))
+        self.canvas=tk.Canvas(self,background="#0c121c",highlightthickness=0)
+        self.canvas.pack(fill="both",expand=True)
+        self.image=None;self.photo=None;self.pending=None;self.canvas.bind("<Configure>",self.resized)
+    def resized(self,e=None):
+        if self.pending:self.after_cancel(self.pending)
+        self.pending=self.after(70,self.redraw)
+    def set(self,image):self.image=image;self.redraw()
+    def redraw(self):
+        self.pending=None
+        c=self.canvas;c.delete("all");w=max(1,c.winfo_width());h=max(1,c.winfo_height())
+        if self.image is None:
+            c.create_text(w//2,h//2,text="Wczytaj obraz lub zaznacz ekran",fill=MUTED,font=("Segoe UI",12),width=max(80,w-30));return
+        img=self.image.copy();img.thumbnail((max(1,w-12),max(1,h-12)),Image.Resampling.LANCZOS)
+        self.photo=ImageTk.PhotoImage(img);c.create_image(w//2,h//2,image=self.photo,anchor="center")
+
+class App:
+    def __init__(self,root):
+        self.root=root;self.root.title("Torstein Visual Translator 1.0");self.root.geometry("1180x790");self.root.minsize(890,660)
+        self.root.configure(bg=BG);self.root.protocol("WM_DELETE_WINDOW",self.close)
+        self.events=queue.Queue();self.job=None;self.thread=None;self.live=False;self.region=None;self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None
+        self.original=None;self.result=None;self.source_name="obraz";self.input_path=None;self.consent=False;self.closing=False;self.selection=None;self.controls=[]
+        self.build();self.root.after(25,self.dispatch)
+    def build(self):
+        st=ttk.Style(self.root);st.theme_use("clam")
+        st.configure(".",background=BG,foreground=FG,font=("Segoe UI",10));st.configure("TFrame",background=BG)
+        st.configure("Panel.TFrame",background=PANEL)
+        st.configure("TLabel",background=BG,foreground=FG);st.configure("Muted.TLabel",foreground=MUTED)
+        st.configure("PanelTitle.TLabel",background=PANEL,foreground=FG,font=("Segoe UI Semibold",12))
+        st.configure("Title.TLabel",font=("Segoe UI Semibold",23),foreground=FG)
+        st.configure("Accent.TLabel",foreground=ACCENT,font=("Segoe UI Semibold",10))
+        st.configure("TButton",background=FIELD,foreground=FG,padding=(11,9),borderwidth=0);st.map("TButton",background=[("active","#344c61"),("disabled","#202b37")],foreground=[("disabled","#718398")])
+        st.configure("Accent.TButton",background=ACCENT,foreground="#112b27",font=("Segoe UI Semibold",10),padding=(12,9))
+        st.map("Accent.TButton",background=[("active","#91f6db"),("disabled","#28483e")],foreground=[("disabled","#91a8a2")])
+        st.configure("TCombobox",fieldbackground=FIELD,background=FIELD,foreground=FG,arrowcolor=FG,padding=6)
+        st.map("TCombobox",fieldbackground=[("readonly",FIELD),("disabled",BG)],foreground=[("readonly",FG),("disabled",MUTED)])
+        st.configure("Treeview",background=FIELD,fieldbackground=FIELD,foreground=FG,rowheight=26)
+        st.configure("Treeview.Heading",background=PANEL,foreground=FG,font=("Segoe UI Semibold",10))
+        st.configure("Horizontal.TProgressbar",background=ACCENT,troughcolor=FIELD)
+        outer=ttk.Frame(self.root,padding=17);outer.pack(fill="both",expand=True)
+        header=ttk.Frame(outer);header.pack(fill="x")
+        ttk.Label(header,text="Torstein Visual Translator",style="Title.TLabel").pack(side="left")
+        ttk.Label(header,text="LOKALNE OCR  •  Windows",style="Accent.TLabel").pack(side="right")
+        ttk.Label(outer,text="Rozpoznawanie tekstu w jego położeniu. Przetłumacz obraz lub rozpocznij nakładkę na ekranie.",style="Muted.TLabel",wraplength=1050).pack(anchor="w",pady=(3,14))
+        settings=ttk.Frame(outer);settings.pack(fill="x",pady=(0,8))
+        self.src=tk.StringVar(value="Angielski (en)");self.dst=tk.StringVar(value="Polski (pl)");self.ocr=tk.StringVar(value="Angielski (en)")
+        self.style=tk.StringVar(value="Dopasuj do obrazu")
+        def select(parent,label,var,values,width):
+            col=ttk.Frame(parent);col.pack(side="left",padx=(0,10),fill="x",expand=True)
+            ttk.Label(col,text=label,style="Muted.TLabel").pack(anchor="w",pady=(0,4))
+            c=ttk.Combobox(col,textvariable=var,values=values,state="readonly",width=width);c.pack(fill="x")
+            self.controls.append((c,"readonly"));return c
+        select(settings,"Język oryginału",self.src,SRC_OPTIONS,22)
+        select(settings,"Tłumacz na",self.dst,DST_OPTIONS,17)
+        select(settings,"Model OCR (gdy AUTO)",self.ocr,OCR_OPTIONS,21)
+        select(settings,"Tło tłumaczenia",self.style,list(STYLES),20)
+        tools=ttk.Frame(outer);tools.pack(fill="x",pady=(0,6))
+        def button(parent,label,fn,primary=False,lock=True):
+            b=ttk.Button(parent,text=label,command=fn,style="Accent.TButton" if primary else "TButton");b.pack(side="left",padx=(0,6))
+            if lock:self.controls.append((b,"normal"))
+            return b
+        button(tools,"Otwórz obraz",self.open_image)
+        button(tools,"Ze schowka",self.clipboard)
+        button(tools,"PDF",self.open_pdf)
+        button(tools,"Aparat",self.camera)
+        button(tools,"Zaznacz ekran",self.select_area)
+        button(tools,"Tłumacz obraz",self.translate_image,True)
+        live_tools=ttk.Frame(outer);live_tools.pack(fill="x",pady=(0,10))
+        button(live_tools,"▶ Nakładka na żywo",self.start_live,True)
+        self.stop_button=button(live_tools,"■ Zatrzymaj",self.stop,False,False)
+        ttk.Label(live_tools,text="Skan co",style="Muted.TLabel").pack(side="left",padx=(5,3))
+        self.interval=tk.StringVar(value="1,5 s");i=ttk.Combobox(live_tools,textvariable=self.interval,values=["0,8 s","1,5 s","2,5 s","4 s"],width=7,state="readonly");i.pack(side="left",padx=(0,8));self.controls.append((i,"readonly"))
+        ttk.Label(live_tools,text="Krycie",style="Muted.TLabel").pack(side="left")
+        self.opacity=tk.DoubleVar(value=100);ttk.Scale(live_tools,from_=35,to=100,variable=self.opacity,command=self.change_opacity,length=100).pack(side="left",padx=(5,3))
+        self.opacity_label=ttk.Label(live_tools,text="100%",style="Muted.TLabel");self.opacity_label.pack(side="left")
+        ttk.Button(live_tools,text="Języki OCR Windows",command=self.language_help).pack(side="right")
+        previews=ttk.Panedwindow(outer,orient="horizontal");previews.pack(fill="both",expand=True)
+        self.left=Preview(previews,"ORYGINAŁ");self.right=Preview(previews,"TŁUMACZENIE W OBRAZIE")
+        previews.add(self.left,weight=1);previews.add(self.right,weight=1)
+        footer=ttk.Frame(outer);footer.pack(fill="x",pady=(10,0))
+        button(footer,"Zapisz obraz PNG / JPG",self.save_image,True)
+        button(footer,"Kopiuj tłumaczenie",self.copy_text,False,False)
+        button(footer,"Zapisz TXT",self.save_text,False,False)
+        self.region_label=ttk.Label(footer,text="Obszar: nie wybrano",style="Muted.TLabel");self.region_label.pack(side="right")
+        row=ttk.Frame(outer);row.pack(fill="x",pady=(8,0))
+        self.status=tk.StringVar(value="Gotowy. Wybierz obraz lub zaznacz obszar ekranu.");ttk.Label(row,textvariable=self.status,style="Muted.TLabel",wraplength=820).pack(side="left",fill="x",expand=True)
+        self.progress=ttk.Progressbar(row,mode="indeterminate",length=110);self.progress.pack(side="right")
+        self.set_busy(False)
+    def msg(self,text):self.status.set(text)
+    def set_busy(self,yes):
+        for control,state in self.controls:control.configure(state="disabled" if yes else state)
+        self.stop_button.configure(state="normal" if yes else "disabled")
+        if yes:self.progress.start(12)
+        else:self.progress.stop()
+    def post(self,fn,*args):self.events.put((fn,args))
+    def dispatch(self):
+        if self.closing:return
+        try:
+            for _ in range(25):
+                fn,args=self.events.get_nowait();fn(*args)
+        except queue.Empty:pass
+        except Exception as e:self.msg(str(e))
+        self.root.after(25,self.dispatch)
+    def allow(self):
+        if self.consent:return True
+        self.consent=messagebox.askyesno("Tłumaczenie online","Rozpoznawanie odbywa się lokalnie. Wyłącznie odczytany tekst zostanie wysłany do publicznej usługi Google Translate; obraz nie jest wysyłany. Usługa może mieć limity. Kontynuować?",parent=self.root)
+        return self.consent
+    def settings(self):
+        source=code(self.src.get());target=code(self.dst.get());ocr=code(self.ocr.get()) if source=="auto" else source
+        if ocr=="zh-CN":ocr="zh"
+        return source,target,ocr,STYLES[self.style.get()]
+    def language_help(self):
+        if self.job:return
+        messagebox.showinfo("Języki OCR","Torstein korzysta z pakietów OCR Windows. Dodaj wybrany język w Czas i język → Język i region. AUTO wykrywa język tekstu w tłumaczu; model OCR wybierz osobno.",parent=self.root)
+        try:os.startfile("ms-settings:regionlanguage")
+        except Exception:pass
+    def loaded(self,img,name,path=None):
+        self.original=img;self.result=None;self.source_name=name;self.input_path=Path(path).resolve() if path else None;self.left.set(img);self.right.set(None);self.msg(f"Wczytano: {name} • {img.width} × {img.height} px. Kliknij Tłumacz obraz.")
+    def open_image(self):
+        if self.job:return
+        p=filedialog.askopenfilename(parent=self.root,filetypes=[("Obrazy","*.png *.jpg *.jpeg *.bmp *.webp *.tiff *.tif"),("Wszystkie","*.*")])
+        if not p:return
+        try:self.loaded(load_image(p),Path(p).stem,p)
+        except Exception as e:messagebox.showerror("Obraz",str(e),parent=self.root)
+    def clipboard(self):
+        if self.job:return
+        try:
+            data=ImageGrab.grabclipboard()
+            if isinstance(data,Image.Image):self.loaded(data.convert("RGB"),"schowek")
+            elif isinstance(data,list) and data:self.loaded(load_image(data[0]),Path(data[0]).stem,data[0])
+            else:raise ValueError("Schowek nie zawiera obrazu. Użyj Win+Shift+S.")
+        except Exception as e:messagebox.showerror("Schowek",str(e),parent=self.root)
+    def launch_job(self,fn,description):
+        if self.job:return
+        token=self.job=threading.Event();self.set_busy(True);self.msg(description)
+        def run():
+            try:fn(token)
+            except Exception as e:self.post(self.finished,token,str(e))
+            else:self.post(self.finished,token,"")
+        self.thread=threading.Thread(target=run,daemon=True);self.thread.start()
+    def finished(self,token,error):
+        if self.job is not token:return
+        was_live=self.live;self.live=False
+        self.drop_overlay();self.job=None;self.set_busy(False)
+        if was_live or self.root.state()=="iconic":self.root.deiconify()
+        if token.is_set():self.msg("Zatrzymano.")
+        elif error:self.msg(error);messagebox.showwarning("Torstein Visual Translator",error,parent=self.root)
+        elif was_live:self.msg("Sesja ekranu zakończona.")
+    def open_pdf(self):
+        if self.job:return
+        p=filedialog.askopenfilename(parent=self.root,filetypes=[("PDF","*.pdf")])
+        if not p:return
+        page=simpledialog.askinteger("PDF","Którą stronę zamienić na obraz?",minvalue=1,maxvalue=100000,initialvalue=1,parent=self.root)
+        if page is None:return
+        def run(token):
+            with NativeEngine("auto",token,timeout=65) as engine:img=engine.pdf_image(p,page)
+            if not token.is_set():self.post(self.loaded,img,Path(p).stem+f"_strona_{page}")
+        self.launch_job(run,"Renderuję stronę PDF…")
+    def camera(self):
+        if self.job:return
+        if not messagebox.askyesno("Aparat","Wykonać pojedyncze zdjęcie domyślną kamerą Windows (bez nagrywania dźwięku)?",parent=self.root):return
+        def run(token):
+            try:
+                with NativeEngine("auto",token,timeout=65) as engine:img=engine.camera_image()
+            except Exception as e:raise RuntimeError("Aparat niedostępny: "+str(e)+". Możesz zrobić zdjęcie aplikacją Aparat Windows i otworzyć plik.")
+            if not token.is_set():self.post(self.loaded,img,"kamera")
+        self.launch_job(run,"Wykonuję zdjęcie…")
+    def select_area(self,callback=None):
+        if self.job or self.selection:return
+        self.root.withdraw()
+        def choose():
+            try:
+                img=ImageGrab.grab();sw=self.root.winfo_screenwidth();sh=self.root.winfo_screenheight()
+                w=self.selection=tk.Toplevel(self.root);w.overrideredirect(True);w.attributes("-topmost",True);w.geometry(f"{sw}x{sh}+0+0")
+                c=tk.Canvas(w,cursor="cross",highlightthickness=0);c.pack(fill="both",expand=True)
+                c.photo=ImageTk.PhotoImage(img.resize((sw,sh)));c.create_image(0,0,image=c.photo,anchor="nw")
+                c.create_rectangle(12,12,min(sw-12,710),54,fill=BG,outline=ACCENT)
+                c.create_text(24,33,text="Przeciągnij, aby zaznaczyć obszar tekstu • Esc: anuluj",font=("Segoe UI",14,"bold"),fill=FG,anchor="w")
+                start=[0,0];rect=[None]
+                def down(e):start[:]=[e.x,e.y];rect[0]=c.create_rectangle(e.x,e.y,e.x,e.y,outline=ACCENT,width=3)
+                def move(e):
+                    if rect[0]:c.coords(rect[0],start[0],start[1],e.x,e.y)
+                def finish(e=None):
+                    chosen=False
+                    if e:
+                        a,b=sorted((start[0],e.x));d,f=sorted((start[1],e.y))
+                        if b-a>20 and f-d>12:
+                            self.region=(round(a*img.width/sw),round(d*img.height/sh),round(b*img.width/sw),round(f*img.height/sh))
+                            x,y,r,b=self.region;self.region_label.configure(text=f"Obszar: {r-x} × {b-y} px");self.loaded(img.crop(self.region),"ekran");chosen=True
+                    w.destroy();self.selection=None;self.root.deiconify();self.root.lift()
+                    if chosen and callback:self.root.after(100,callback)
+                c.bind("<ButtonPress-1>",down);c.bind("<B1-Motion>",move);c.bind("<ButtonRelease-1>",finish);w.bind("<Escape>",lambda e:finish());w.focus_force()
+            except Exception as e:self.selection=None;self.root.deiconify();messagebox.showerror("Ekran",str(e),parent=self.root)
+        self.root.after(250,choose)
+    def process(self,engine,translator,img,token,style,limit):
+        data=engine.recognize(img)
+        if (int(data["width"]),int(data["height"]))!=img.size:raise RuntimeError("Silnik OCR zwrócił niezgodny rozmiar obrazu.")
+        lines=normalize_lines(data["lines"],img.size)
+        if token.is_set():raise InterruptedError("Anulowano.")
+        rows,skipped=translator.rows(lines,token,limit)
+        return render(img,rows,style,skipped)
+    def translate_image(self):
+        if self.job:return
+        if self.original is None:messagebox.showinfo("Obraz","Najpierw otwórz obraz lub zaznacz ekran.");return
+        if not self.allow():return
+        source,target,ocr,style=self.settings();img=self.original.copy()
+        def run(token):
+            with NativeEngine(ocr,token) as engine:
+                result=self.process(engine,Translator(source,target),img,token,style,120)
+            if not token.is_set():self.post(self.show_result,token,img,result)
+        self.launch_job(run,"Rozpoznaję tekst i tłumaczę wiersze…")
+    def show_result(self,token,img,result):
+        if self.job is not token or token.is_set():return
+        self.original=img;self.result=result;self.left.set(img);self.right.set(result.image)
+        errs=sum(bool(row.error) for row in result.rows)
+        translated=sum(not row.error and row.translation!=row.line.text for row in result.rows)
+        self.msg(f"OCR: {len(result.rows)} wierszy • przetłumaczono {translated}"+(f" • błędy: {errs} (oryginał zachowany)" if errs else "")+(f" • pominięto {result.skipped} – wybierz mniejszy obszar" if result.skipped else ""))
+    def change_opacity(self,*args):
+        value=int(self.opacity.get());self.opacity_label.configure(text=f"{value}%")
+        if self.overlay:
+            try:self.overlay.attributes("-alpha",value/100)
+            except Exception:pass
+    def make_overlay(self):
+        self.drop_overlay();x,y,r,b=self.region
+        w=self.overlay=tk.Toplevel(self.root);w.overrideredirect(True);w.attributes("-topmost",True)
+        w.geometry(f"{r-x}x{b-y}+{x}+{y}");w.configure(bg=KEY);w.attributes("-transparentcolor",KEY);w.attributes("-alpha",self.opacity.get()/100)
+        self.overlay_canvas=tk.Canvas(w,bg=KEY,highlightthickness=0,borderwidth=0);self.overlay_canvas.pack(fill="both",expand=True)
+        w.update_idletasks();configure_overlay(w)
+    def drop_overlay(self):
+        if self.overlay:
+            try:self.overlay.destroy()
+            except tk.TclError:pass
+        self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None
+    def overlay_result(self,token,img,result):
+        if self.job is not token or token.is_set() or not self.overlay:return
+        # Magenta color key: all pixels outside recognized text remain genuinely transparent.
+        keyed=Image.new("RGBA",img.size,(255,0,255,255));keyed.alpha_composite(result.overlay)
+        self.overlay_photo=ImageTk.PhotoImage(keyed.convert("RGB"))
+        self.overlay_canvas.delete("all");self.overlay_canvas.create_image(0,0,image=self.overlay_photo,anchor="nw")
+        self.show_result(token,img,result)
+    def capture(self,token,region):
+        event=threading.Event();box={}
+        def begin():
+            if token.is_set() or self.job is not token:event.set();return
+            # The control panel may be restored to stop the session. Pause until minimized.
+            if self.root.state()!="iconic":
+                self.msg("Nakładka aktywna. Zminimalizuj panel, aby kontynuować skanowanie, lub kliknij Zatrzymaj.")
+                box["paused"]=True;event.set();return
+            if self.overlay:self.overlay.withdraw()
+            def take():
+                try:
+                    if not token.is_set():box["image"]=ImageGrab.grab(bbox=region)
+                except Exception as e:box["error"]=e
+                finally:
+                    if self.overlay and not token.is_set():
+                        try:self.overlay.deiconify();self.overlay.update_idletasks();configure_overlay(self.overlay)
+                        except Exception as e:box["error"]=e
+                    event.set()
+            self.root.after(75,take)
+        self.post(begin)
+        while not event.wait(.1):
+            if token.is_set():return None
+        if "error" in box:raise box["error"]
+        return box.get("image")
+    def start_live(self):
+        if self.job:return
+        if self.region is None:self.select_area(self.start_live);return
+        if not self.allow():return
+        source,target,ocr,style=self.settings();region=self.region;period=float(self.interval.get().split()[0].replace(",","."))
+        try:
+            self.make_overlay();self.live=True;self.input_path=None;self.source_name="ekran";self.root.iconify()
+        except Exception as e:self.drop_overlay();self.live=False;messagebox.showerror("Nakładka",str(e));return
+        def run(token):
+            translator=Translator(source,target);last=None;last_error=False;retry_at=0.0
+            with NativeEngine(ocr,token) as engine:
+                while not token.is_set():
+                    started=time.monotonic();img=self.capture(token,region)
+                    if img is None:
+                        token.wait(.3);continue
+                    digest=hashlib.blake2b(img.tobytes(),digest_size=12).digest()
+                    if digest==last and (not last_error or started<retry_at):
+                        token.wait(period);continue
+                    result=self.process(engine,translator,img,token,style,40)
+                    last=digest;last_error=any(row.error for row in result.rows);retry_at=time.monotonic()+8
+                    self.post(self.overlay_result,token,img,result)
+                    token.wait(max(.15,period-(time.monotonic()-started)))
+        self.launch_job(run,"Nakładka aktywna. Przywróć panel z paska zadań, aby zakończyć.")
+    def stop(self):
+        if self.job:self.job.set();self.msg("Zatrzymywanie…")
+        self.drop_overlay()
+        if self.root.state()=="iconic":self.root.deiconify()
+    def save_image(self):
+        if not self.result:messagebox.showinfo("Eksport","Najpierw przetłumacz obraz.");return
+        p=filedialog.asksaveasfilename(parent=self.root,initialfile=self.source_name+"_tlumaczenie.png",defaultextension=".png",filetypes=[("PNG","*.png"),("JPEG","*.jpg *.jpeg")])
+        if p:
+            try:
+                if self.input_path and Path(p).resolve()==self.input_path:raise ValueError("Wybierz inną nazwę, aby zachować oryginał.")
+                self.result.image.save(p);self.msg("Zapisano obraz: "+Path(p).name)
+            except Exception as e:messagebox.showerror("Eksport",str(e))
+    def translated_text(self):
+        return "\n".join(row.translation if not row.error and row.translation else row.line.text for row in self.result.rows) if self.result else ""
+    def copy_text(self):
+        text=self.translated_text()
+        if text:self.root.clipboard_clear();self.root.clipboard_append(text);self.msg("Skopiowano tłumaczenie.")
+    def save_text(self):
+        text=self.translated_text()
+        if not text:return
+        p=filedialog.asksaveasfilename(parent=self.root,defaultextension=".txt",initialfile=self.source_name+"_tlumaczenie.txt",filetypes=[("TXT","*.txt")])
+        if p:
+            try:Path(p).write_text(text,encoding="utf-8-sig");self.msg("Zapisano tekst: "+Path(p).name)
+            except Exception as e:messagebox.showerror("Eksport",str(e))
+    def close(self):
+        self.closing=True
+        if self.job:self.job.set()
+        self.drop_overlay()
+        if self.thread and self.thread.is_alive():
+            # Give cancellable OCR bridge a chance to release its child process / temp files.
+            self.root.withdraw();deadline=time.monotonic()+3
+            def wait():
+                if self.thread.is_alive() and time.monotonic()<deadline:self.root.after(60,wait)
+                else:self.root.destroy()
+            wait()
+        else:self.root.destroy()
+
+def main():
+    dpi_aware();root=tk.Tk();app=App(root)
+    if "--smoke-ui" in sys.argv:
+        img=Image.new("RGB",(640,300),"#21364a")
+        result=render(img,[Row(Line("Welcome",(60,65,390,110)),"Witaj")])
+        app.loaded(img,"demo");app.result=result;app.right.set(result.image);root.update_idletasks();root.update()
+        assert app.left.image.size==app.right.image.size
+        if sys.platform=="win32":
+            app.region=(80,80,480,200);app.make_overlay();root.update_idletasks();app.drop_overlay()
+        print("Torstein Visual Translator UI initialized")
+        root.destroy();return
+    root.mainloop()
+if __name__=="__main__":main()
