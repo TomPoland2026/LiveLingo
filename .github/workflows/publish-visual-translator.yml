@@ -1,7 +1,7 @@
 name: Torstein Visual Translator - Windows preview
 on:
   push:
-    branches: [torstein-visual-translator-preview-2.2]
+    branches: [torstein-visual-translator-preview-2.3]
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,6 +27,10 @@ jobs:
         timeout-minutes: 2
         working-directory: TorsteinVisualTranslator
         run: python tests/silent_native_integration.py
+      - name: Native Windows speech synthesis to WAV
+        timeout-minutes: 2
+        working-directory: TorsteinVisualTranslator
+        run: python tests/speech_native_integration.py
       - name: Direct window capture API
         working-directory: TorsteinVisualTranslator
         run: python tests/fast_capture_integration.py
@@ -65,8 +69,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p downloads
-          zip -q -r downloads/Torstein_Visual_Translator_2.2_Windows.zip TorsteinVisualTranslator -x '*/__pycache__/*' '*.pyc' '*.sqlite*' '*/local_models/*'
+          zip -q -r downloads/Torstein_Visual_Translator_2.3_Windows.zip TorsteinVisualTranslator -x '*/__pycache__/*' '*.pyc' '*.sqlite*' '*/local_models/*'
           cd downloads
-          unzip -tq Torstein_Visual_Translator_2.2_Windows.zip
-          sha256sum Torstein_Visual_Translator_2.2_Windows.zip > SHA256SUMS-Visual-Translator.txt
-          gh release create torstein-visual-translator-v2.2-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "Torstein Visual Translator 2.2 Smart AI — Windows (preview)" --notes "Nowe opcjonalne profile Ultra Turbo, Gaming AI, Smart AI, Offline AI. Adaptacyjny skan, ulepszony OCR, kontekst i pamięć zwrotów, dwukierunkowy słownik gamingowy, stabilizacja, lokalna detekcja EN-PL, jawna preferencja NVIDIA z awaryjnym CPU. Zachowano wszystkie dotychczasowe tryby, cichy odczyt i lokalne modele. Wydanie testowe; szybkość i jakość zależą od źródła tekstu i sprzętu." Torstein_Visual_Translator_2.2_Windows.zip SHA256SUMS-Visual-Translator.txt
+          unzip -tq Torstein_Visual_Translator_2.3_Windows.zip
+          sha256sum Torstein_Visual_Translator_2.3_Windows.zip > SHA256SUMS-Visual-Translator.txt
+          gh release create torstein-visual-translator-v2.3-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "Torstein Visual Translator 2.3 Smart AI — Windows (preview)" --notes "Lokalny model zapasowy EN-PL, szybkie znikanie nieaktualnych napisów, opcjonalny czas ukrycia i lokalny lektor Windows języka docelowego. Zachowano wszystkie dotychczasowe tryby, cichy odczyt i lokalne modele. Wydanie testowe; szybkość i jakość zależą od źródła tekstu i sprzętu." Torstein_Visual_Translator_2.3_Windows.zip SHA256SUMS-Visual-Translator.txt

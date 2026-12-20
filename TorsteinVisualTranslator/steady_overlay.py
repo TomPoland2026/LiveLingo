@@ -26,13 +26,19 @@ def anchored(row,previous,stable=False):
     return row
 
 class SteadyRows:
-    def __init__(self,persistent=False,stable=False):
-        self.persistent=persistent;self.stable=stable;self.misses={}
+    def __init__(self,persistent=False,stable=False,quick=False):
+        self.persistent=persistent;self.stable=stable;self.quick=quick and not persistent;self.misses={}
         self.committed=[]
         self.held=[]
     @property
     def needs_followup(self):
         return bool(self.held)
+    def prune(self,lines):
+        if not self.quick:return False
+        previous=self.committed
+        self.committed=[row for row in previous if any(same_text(row.line.text,line.text) and overlap(row.line.box,line.box)>.55 for line in lines)]
+        self.held=[];self.misses={}
+        return self.committed!=previous
     def partial(self,rows):
         # A partial snapshot can be empty, or contain just the first completed line.
         # Keep everything previously visible until new translated lines can replace it.
@@ -58,7 +64,7 @@ class SteadyRows:
                 continue
             # One complete scan may miss a character or line; remove it only on a second miss.
             count=self.misses.get(old,0)+1
-            if count<(3 if self.stable else 2):
+            if not self.quick and count<(3 if self.stable else 2):
                 keep.append(old);missing.append(old);new_misses[old]=count
         self.committed=incoming+keep
         self.held=missing;self.misses=new_misses

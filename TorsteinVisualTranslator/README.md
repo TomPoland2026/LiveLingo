@@ -1,4 +1,4 @@
-# Torstein Visual Translator 2.2 Smart AI — Windows (wersja testowa)
+# Torstein Visual Translator 2.3 Smart AI — Windows (wersja testowa)
 
 Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyciu lokalnego Torstein OCR (Windows.Media.Ocr), tłumaczy go i umieszcza w obszarach wykrytych przez OCR.
 
@@ -8,6 +8,13 @@ Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyci
 2. Uruchom `START.bat`. Windows 10/11 x64. Jeśli nie masz Python 3.12 x64 z Tkinter, launcher zaproponuje instalację oficjalnego, podpisanego instalatora do profilu użytkownika. Pillow, Windows Capture i wymagane biblioteki (około 52 MB dodatkowego pobrania) są instalowane automatycznie z PyPI z weryfikacją skrótów. Nie wymaga instalacji Tesseracta ani uprawnień administratora.
 3. Domyślnie angielski → polski. Wybierz inny język, jeśli potrzebujesz. Program sam sprawdzi dostępność OCR przed tłumaczeniem. Gdy zabraknie modelu, wybierz **Tak** i potwierdź zgodę administratora w Windows (UAC). Instalator pobierze wyłącznie wymagane oficjalne składniki Basic i OCR przez Windows Update, bez zmieniania języka wyświetlania. W razie potrzeby program poprosi o restart. Przycisk **Języki OCR Windows** wyświetla teraz stan zainstalowanych modeli i umożliwia instalację wybranego. Polski OCR nie jest potrzebny, jeśli jedynie tłumaczysz na polski.
 4. Jeśli korzystasz z trybu online, przy pierwszym tłumaczeniu aplikacja pyta o zgodę na wysłanie odczytanych napisów do usługi Google Translate. OCR działa lokalnie; nie wysyła zdjęć ani zrzutów ekranu. Nie wpisuj danych poufnych w tłumaczonych obszarach.
+
+## Nowość 2.3 – lokalny zapas, szybsze napisy i lektor
+W panelu **Napisy / lektor**:
+- **Awaryjnie użyj lokalnego modelu EN ↔ PL** (domyślnie włączone): pamięć nadal ma pierwszeństwo, a jeśli usługa internetowa nie odpowie, program używa wcześniej zainstalowanych modeli Argos. Przy awarii cel ponowienia to 25 sekund; podczas tej przerwy program wybiera lokalny model. Zainstaluj modele przyciskiem „Modele offline EN ↔ PL”. „Tylko offline” nadal oznacza zero zapytań do tłumacza internetowego.
+- **Szybko usuwaj nieaktualne napisy** (domyślnie włączone): w zwykłym trybie ciągłym i szybkim tłumaczeniu okna usuwa poprzedni tekst od razu po odczytaniu zmienionego/nieobecnego oryginału, nawet gdy nowe tłumaczenie jeszcze trwa. Można wyłączyć, aby przywrócić starszą stabilizację.
+- **Automatycznie ukryj napisy po**: bez limitu (domyślnie), 1, 2, 3 albo 5 sekund. Identyczny nadal widoczny tekst nie pojawia się ponownie aż do zmiany treści. Dotyczy nakładek ciągłych i kursora; tryby stałe i zachowujące napisy pozostają bez limitu. W trybie kursora przesunięcie myszy uruchamia nowy odczyt.
+- **Czytaj przetłumaczone napisy** (domyślnie wyłączone): czyta tylko tłumaczenie w języku docelowym, bez odczytu oryginału. Windows System.Speech wybiera zainstalowany głos zgodny z językiem (EN/PL i inne, jeśli dostępne). Brak głosu nie blokuje tłumaczenia. Dodaj zgodny głos pulpitu (SAPI) w Windows. Lektor nie wysyła tekstu do internetu. Przy ciągłych zmianach nowszy tekst zastępuje poprzednią wypowiedź, by nie powstała kolejka starych napisów; niektóre długie wypowiedzi mogą zostać przerwane. Zmiana prędkości w panelu. Dotychczasowy cichy odczyt pozostaje niezależny.
 
 ## Nowość 2.2 – Smart AI (opcjonalne ulepszenia)
 

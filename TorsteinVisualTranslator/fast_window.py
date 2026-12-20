@@ -13,7 +13,7 @@ from silent_reader import SilentReader,merge_readings,fresh_reading
 from refresh_timing import next_delay
 from smart_tools import AdaptiveScan
 
-def run_window(cancel,target,source,destination,ocr,style,publish,status,translator=None,period=.10,silent=False,ocr_settings=None,adaptive=False,stable=False):
+def run_window(cancel,target,source,destination,ocr,style,publish,status,translator=None,period=.10,silent=False,ocr_settings=None,adaptive=False,stable=False,quick=False):
     # Capture and OCR only hold the newest frame. No stale frame FIFO.
     recognized=LatestFrame()
     frames=LatestFrame() if silent else None
@@ -118,7 +118,7 @@ def run_window(cancel,target,source,destination,ocr,style,publish,status,transla
         reader_worker=threading.Thread(target=read_direct,daemon=True);reader_worker.start()
 
     scheduler=LiveTranslations(translator or Translator(source,destination),capture_cancel)
-    steady=SteadyRows(stable=stable);tiles={};revision=-1;fingerprint=None;current=None;size=None;input_key=None;ocr_current=None
+    steady=SteadyRows(stable=stable,quick=quick);tiles={};revision=-1;fingerprint=None;current=None;size=None;input_key=None;ocr_current=None
     try:
         while not cancel.is_set():
             seq,snapshot,closed,error=recognized.snapshot()
@@ -157,8 +157,9 @@ def run_window(cancel,target,source,destination,ocr,style,publish,status,transla
             if updated and current is not None:
                 image,lines,skipped=current
                 if image.size!=size:
-                    size=image.size;steady=SteadyRows(stable=stable);tiles.clear();fingerprint=None
+                    size=image.size;steady=SteadyRows(stable=stable,quick=quick);tiles.clear();fingerprint=None
                 scheduler.set_lines(lines)
+                steady.prune(scheduler.lines)
             if current is None:cancel.wait(.035);continue
             rows,pending=scheduler.poll()
             key=(tuple((row.line.text,row.line.box,row.translation,row.error) for row in rows),pending)

@@ -14,6 +14,7 @@ from PIL import Image,ImageTk,ImageGrab
 from native_ocr import NativeEngine
 from ocr_packages import matching_language,install_language
 from steady_overlay import SteadyRows
+from captions import CaptionClock,SpeechTracker,SpeechWorker,EXPIRIES,RATES
 from pinned_overlay import PinRequests,run_pinned_loop
 from overlay_hotkeys import OverlayHotkeys
 from capture_mode import capture_screen,compositor_sync,color_matches,affinity,PROBE_BASE,PROBE_MARK
@@ -87,7 +88,7 @@ class Preview(ttk.Frame):
 
 class App:
     def __init__(self,root,memory_path=None):
-        self.root=root;self.root.title("Torstein Visual Translator 2.2 Smart AI");self.root.geometry("1180x865");self.root.minsize(890,660)
+        self.root=root;self.root.title("Torstein Visual Translator 2.3 Smart AI");self.root.geometry("1180x865");self.root.minsize(890,660)
         self.root.configure(bg=BG);self.root.protocol("WM_DELETE_WINDOW",self.close)
         self.events=queue.Queue();self.job=None;self.thread=None;self.live=False;self.region=None;self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None;self.overlay_item=None;self.overlay_digest=None;self.capture_stable=False;self.overlay_hwnd=None;self.pin_requests=None;self.hotkeys=None;self.fast_target=None;self.fast_rect=None;self.fast_visible=False
         self.original=None;self.result=None;self.source_name="obraz";self.input_path=None;self.consent=False;self.installing=False;self.closing=False;self.selection=None;self.controls=[];self.pending_auto=False;self.load_serial=0
@@ -109,6 +110,16 @@ class App:
         self.profile=tk.StringVar(value=chosen)
         self.device=tk.StringVar(value="Preferuj NVIDIA" if pref("device_gpu",False) else "Auto NVIDIA / CPU" if pref("device_auto",True) else "CPU (gry)")
         self.smart_flags={key:tk.BooleanVar(value=pref("smart_"+key,key in PRESETS[PROFILE_LABELS[chosen]])) for key in FEATURES}
+        self.hybrid=tk.BooleanVar(value=pref("hybrid_fallback",True))
+        self.quick_hide=tk.BooleanVar(value=pref("quick_hide",True))
+        self.read_captions=tk.BooleanVar(value=pref("read_captions",False))
+        self.caption_expiry=tk.StringVar(value=next((v for i,v in enumerate(EXPIRIES) if pref("expiry_"+str(i),False)),EXPIRIES[0]))
+        self.speech_rate=tk.StringVar(value=next((v for i,v in enumerate(RATES) if pref("voice_rate_"+str(i),False)),"Normalnie"))
+        self.caption_clock=CaptionClock();self.caption_timer=None;self.caption_live=False
+        self.speech_tracker=SpeechTracker()
+        self.voice_notice=tk.StringVar(value="Lektor Windows • bez internetu")
+        self.speech=SpeechWorker(lambda event,message:self.post(self.speech_status,event,message))
+        self.caption_dialog=None
         self.available_ocr=[]
         self.smart_dialog=None
         if chosen=="Offline AI":self.offline_mode.set(True)
@@ -223,6 +234,7 @@ class App:
         self.smart_button=button(perf,"Opcje Smart AI",self.open_smart_options)
         dict_tools=ttk.Frame(outer);dict_tools.pack(fill="x",pady=(0,6))
         self.dictionary_button=button(dict_tools,"Słowniki OCR EN / PL",self.open_dictionary)
+        self.caption_button=button(dict_tools,"Napisy / lektor",self.open_caption_options)
         correction=ttk.Checkbutton(dict_tools,text="Koryguj błędy OCR",variable=self.dictionary_enabled,command=self.save_preferences)
         correction.pack(side="left",padx=(4,12));self.controls.append((correction,"normal"))
         ttk.Label(dict_tools,textvariable=self.dictionary_notice,style="Muted.TLabel",wraplength=480).pack(side="left",fill="x",expand=True)
@@ -280,6 +292,57 @@ class App:
             ttk.Checkbutton(content,text=label,variable=self.smart_flags[key],command=self.save_preferences).pack(anchor="w",pady=4)
         ttk.Label(content,text="Dodatkowe OCR może zwiększyć opóźnienie. AUTO korzysta z zainstalowanych modeli EN/PL.\nPreferuj NVIDIA używa CUDA, jeśli dostępna, w przeciwnym razie CPU.",style="Muted.TLabel",wraplength=460).pack(anchor="w",pady=12)
         ttk.Button(content,text="Gotowe",command=dialog.destroy,style="Accent.TButton").pack(anchor="e")
+    def open_caption_options(self):
+        if self.job:return
+        if self.caption_dialog and self.caption_dialog.winfo_exists():
+            self.caption_dialog.lift();return
+        dialog=tk.Toplevel(self.root);self.caption_dialog=dialog
+        dialog.title("Napisy, tłumaczenie i lektor");dialog.transient(self.root);dialog.grab_set()
+        content=ttk.Frame(dialog,padding=18);content.pack(fill="both",expand=True)
+        for label,var in [
+            ("Awaryjnie użyj lokalnego modelu EN ↔ PL",self.hybrid),
+            ("Szybko usuwaj nieaktualne napisy",self.quick_hide),
+            ("Czytaj przetłumaczone napisy (lektor Windows)",self.read_captions)]:
+            ttk.Checkbutton(content,text=label,variable=var,command=self.save_preferences).pack(anchor="w",pady=6)
+        for label,var,values in [("Automatycznie ukryj napisy po",self.caption_expiry,EXPIRIES),("Prędkość lektora",self.speech_rate,list(RATES))]:
+            row=ttk.Frame(content);row.pack(fill="x",pady=5)
+            ttk.Label(row,text=label).pack(side="left")
+            c=ttk.Combobox(row,textvariable=var,values=values,state="readonly",width=15);c.pack(side="right",padx=(12,0))
+            c.bind("<<ComboboxSelected>>",lambda e:self.save_preferences())
+        ttk.Label(content,text="Szybkie znikanie i czas ukrycia dotyczą trybów na żywo oraz kursora. Tryby stałe zachowują napisy. Lektor wybiera głos języka docelowego; potrzebny jest zgodny głos Windows.",wraplength=460,style="Muted.TLabel").pack(anchor="w",pady=8)
+        ttk.Label(content,textvariable=self.voice_notice,wraplength=460,style="Muted.TLabel").pack(anchor="w",pady=3)
+        ttk.Button(content,text="Zatrzymaj lektora",command=self.speech.stop).pack(side="left")
+        ttk.Button(content,text="Gotowe",command=dialog.destroy,style="Accent.TButton").pack(side="right")
+    def speech_status(self,event,message):
+        if self.speech.session and self.speech.session[0] is event:
+            self.voice_notice.set(message)
+            if "Brak glosu" in message:self.msg(message)
+    def speak_rows(self,rows,target):
+        if self.read_captions.get():
+            text=self.speech_tracker.update(target,rows)
+            if text:self.speech.submit(target,text,RATES[self.speech_rate.get()])
+    def expiry_seconds(self):
+        return 0 if self.caption_expiry.get()==EXPIRIES[0] else int(self.caption_expiry.get().split()[0])
+    def cancel_caption_timer(self):
+        if self.caption_timer is not None:
+            self.root.after_cancel(self.caption_timer);self.caption_timer=None
+        self.caption_clock.reset()
+    def overlay_expiry(self,token,result):
+        if not self.caption_live or not self.expiry_seconds():return
+        now=time.monotonic()
+        rows=result.visible_rows if result.visible_rows is not None else result.rows
+        if self.caption_clock.observe(rows,self.expiry_seconds(),now):
+            if self.caption_timer is not None:self.root.after_cancel(self.caption_timer)
+            self.caption_timer=None
+            deadline=self.caption_clock.deadline
+            if deadline is not None:
+                def expire():
+                    self.caption_timer=None
+                    if self.job is token and not token.is_set() and self.overlay_item is not None:
+                        self.overlay_canvas.itemconfigure(self.overlay_item,state="hidden")
+                self.caption_timer=self.root.after(max(1,round((deadline-now)*1000)),expire)
+        if self.overlay_item is not None:
+            self.overlay_canvas.itemconfigure(self.overlay_item,state="hidden" if self.caption_clock.expired(now) else "normal")
     def detector(self):
         return (lambda text:detect_language(text,self.ocr_dictionary)) if self.smart_flags["detect"].get() else None
     def ocr_options(self,source,hover=False):
@@ -287,7 +350,7 @@ class App:
         return OCRSettings(self.smart_flags["enhance"].get(),self.smart_flags["detect"].get() and source=="auto" and not hover,tags,self.ocr_dictionary if source in ("en","pl","auto") else None)
 
     def warm_local(self):
-        if self.closing or self.job or not self.offline_mode.get():return
+        if self.closing or self.job or not (self.offline_mode.get() or self.hybrid.get()):return
         source,target,_,_=self.settings()
         if not self.models.supports(source,target):return
         if self.warming and self.warming.is_alive():return
@@ -301,7 +364,7 @@ class App:
         if self.offline_mode.get():
             return ("OFFLINE • lokalne modele EN ↔ PL gotowe" if count==2 else
                     f"OFFLINE • {count}/2 modeli • nieznane teksty bez modelu pozostają oryginalne")
-        return ("ONLINE • modele lokalne gotowe – zaznacz Tylko offline" if count==2 else
+        return (("HYBRYDOWY • modele lokalne gotowe" if self.hybrid.get() else "ONLINE • modele lokalne gotowe – zaznacz Tylko offline") if count==2 else
                 "Zainstaluj jednorazowo modele EN ↔ PL (~139 MB + silnik).")
     def install_local_models(self):
         if self.job:return
@@ -318,8 +381,14 @@ class App:
     def save_preferences(self):
         if self.model_profile()=="offline":self.offline_mode.set(True)
         self.local_notice.set(self.model_status())
+        if not self.read_captions.get():self.speech.stop()
         if not self.memory:return
         try:
+            self.memory.set_preference("hybrid_fallback",self.hybrid.get())
+            self.memory.set_preference("quick_hide",self.quick_hide.get())
+            self.memory.set_preference("read_captions",self.read_captions.get())
+            for i,v in enumerate(EXPIRIES):self.memory.set_preference("expiry_"+str(i),self.caption_expiry.get()==v)
+            for i,v in enumerate(RATES):self.memory.set_preference("voice_rate_"+str(i),self.speech_rate.get()==v)
             self.memory.set_preference("save",self.save_memory.get())
             self.memory.set_preference("offline",self.offline_mode.get())
             for key in PROFILE_LABELS.values():self.memory.set_preference("profile_"+key,self.model_profile()==key)
@@ -338,6 +407,7 @@ class App:
         offline=self.offline_mode.get() or self.model_profile()=="offline"
         profile=self.model_profile();device=self.model_device();detector=self.detector()
         batch=(lambda texts,cancel:self.models.translate_many(source,target,texts,cancel,profile=profile,device=device,language_detector=detector)) if offline and self.models.supports(source,target) else None
+        fallback=(lambda text,cancel:self.models.translate(source,target,text,cancel,profile=profile,device=device,language_detector=detector)) if not offline and self.hybrid.get() and self.models.supports(source,target) else None
         # OCR correction runs locally for both online and offline translation.
         lang=base_lang(source if source!="auto" else ocr_hint)
         correction=None
@@ -356,7 +426,7 @@ class App:
                     if pl>=8 and pl>en+4:return self.ocr_dictionary.correct(text,"pl")
                     if en>=8 and en>pl+4:return self.ocr_dictionary.correct(text,"en")
                     return text
-        return Translator(source,target,memory=self.memory,offline=offline,local_batch_request=batch,profile=profile,ocr_corrector=correction,save=self.save_memory.get(),context=self.smart_flags["context"].get(),glossary=self.smart_flags["glossary"].get(),language_detector=detector,
+        return Translator(source,target,memory=self.memory,offline=offline,local_batch_request=batch,fallback_request=fallback,profile=profile,ocr_corrector=correction,save=self.save_memory.get(),context=self.smart_flags["context"].get(),glossary=self.smart_flags["glossary"].get(),language_detector=detector,
                           on_memory_error=lambda error:self.post(self.memory_notice.set,"Błąd pamięci • "+error))
     def msg(self,text):self.status.set(text)
     def set_busy(self,yes):
@@ -465,6 +535,7 @@ class App:
         except Exception as e:messagebox.showerror("Schowek",str(e),parent=self.root)
     def launch_job(self,fn,description,on_success=None):
         if self.job:return
+        self.speech.stop();self.speech_tracker.reset()
         token=self.job=threading.Event();self.set_busy(True);self.msg(description)
         def run():
             try:fn(token)
@@ -474,6 +545,7 @@ class App:
     def finished(self,token,error,on_success=None):
         if self.job is not token:return
         was_live=self.live;self.live=False
+        if was_live or error or token.is_set():self.speech.stop()
         pending=self.pending_auto;self.pending_auto=False
         self.release_pin();self.drop_overlay();self.job=None;self.installing=False;self.set_busy(False);self.local_notice.set(self.model_status())
         if was_live or self.root.state()=="iconic":self.root.deiconify()
@@ -553,6 +625,7 @@ class App:
     def show_result(self,token,img,result,partial=False):
         if self.job is not token or token.is_set():return
         self.original=img;self.result=result
+        if not partial:self.speak_rows(result.rows,code(self.dst.get()))
         if not self.live or self.root.state()!="iconic":self.left.set(img);self.right.set(result.image)
         errs=sum(bool(row.error) for row in result.rows)
         translated=sum(not row.error and row.translation!=row.line.text for row in result.rows)
@@ -610,6 +683,7 @@ class App:
             # Preserve the affinity setting that passed the probe; never reset it on stable captures.
             compositor_sync()
     def drop_overlay(self):
+        self.cancel_caption_timer();self.caption_live=False
         if self.hover_control:self.hover_control.update(None)
         if self.hover_window:
             try:self.hover_window.destroy()
@@ -630,6 +704,7 @@ class App:
             if self.overlay_item is None:self.overlay_item=self.overlay_canvas.create_image(0,0,image=photo,anchor="nw")
             else:self.overlay_canvas.itemconfigure(self.overlay_item,image=photo)
             self.overlay_photo=photo;self.overlay_digest=digest
+        self.overlay_expiry(token,result)
         self.show_result(token,img,result,partial)
     def capture(self,token,region):
         event=threading.Event();box={}
@@ -680,8 +755,9 @@ class App:
         ocr_options=self.ocr_options(source);adaptive=self.smart_flags["adaptive"].get();stable=self.smart_flags["stable"].get()
         pinned=self.mode.get()==MODE_PIN
         keep=self.mode.get()==MODE_KEEP
+        quick=self.quick_hide.get() and not pinned and not keep
         try:
-            self.make_overlay()
+            self.make_overlay();self.caption_live=not pinned and not keep
             if pinned:
                 # The overlay is blank during the initial capture. No periodic capture happens.
                 self.pin_requests=PinRequests()
@@ -708,7 +784,7 @@ class App:
         def run(token):
             last=None;last_error=False;retry_at=0.0
             incremental=IncrementalOCR()
-            steady=SteadyRows(persistent=keep,stable=stable);tiles={};scan=AdaptiveScan(period,adaptive)
+            steady=SteadyRows(persistent=keep,stable=stable,quick=quick);tiles={};scan=AdaptiveScan(period,adaptive)
             with NativeEngine(ocr,token) as native:
                 engine=ocr_options.wrap(native)
                 while not token.is_set():
@@ -720,6 +796,10 @@ class App:
                         token.wait(next_delay(started,scan.observe(False)));continue
                     scan.observe(digest!=last)
                     lines=incremental.recognize(engine,img,force=steady.needs_followup or digest==last)
+                    if quick and steady.prune(translator.prepare_lines(lines[:40])):
+                        result=render(img,steady.committed,style,max(0,len(lines)-40),tile_cache=tiles)
+                        result.rows=[]
+                        self.post(self.overlay_result,token,img,result,True)
                     def partial(rows,skipped):
                         if not token.is_set():
                             visible=steady.partial(rows)
@@ -808,7 +888,8 @@ class App:
     def watch_hover(self,token):
         if self.job is not token or token.is_set() or self.hover_control is None:return
         point=get_cursor() if self.root.state()=="iconic" else None
-        if self.hover_control.update(point):self.hide_hover()
+        if self.hover_control.update(point):
+            self.hide_hover();self.cancel_caption_timer();self.speech_tracker.reset()
         self.root.after(40,self.watch_hover,token)
     def hover_result(self,token,revision,result):
         if self.job is not token or token.is_set() or not self.hover_control or not self.hover_control.current(revision):return
@@ -833,6 +914,15 @@ class App:
             w.deiconify();w.update_idletasks()
             hwnd=configure_overlay(w)
             ctypes.windll.user32.SetWindowPos(hwnd,ctypes.c_void_p(-1),x,y,r-x,b-y,0x0010)
+        if not result.error:
+            self.speak_rows([Row(Line(result.original,(0,0,1,1)),result.translated)],target.lower())
+            seconds=self.expiry_seconds()
+            if seconds:
+                if self.caption_timer is not None:self.root.after_cancel(self.caption_timer)
+                def expire():
+                    self.caption_timer=None
+                    if self.job is token and not token.is_set() and self.hover_control and self.hover_control.current(revision):self.hide_hover()
+                self.caption_timer=self.root.after(seconds*1000,expire)
         self.msg("Pod kursorem • "+source+" → "+target+" • "+("brak tłumaczenia" if result.error else "gotowe")+" • Ctrl+Alt+F9: zatrzymaj")
     def start_fast_window(self,target,checked_tag=None):
         if self.job:return
@@ -841,9 +931,10 @@ class App:
         if checked_tag is None:self.check_language(lambda tag:self.start_fast_window(target,tag));return
         if not self.allow():return
         source,destination,_,style=self.settings();translator=self.new_translator(source,destination,ocr_hint=checked_tag);period=refresh_period(self.interval.get());silent=self.silent_read.get();ocr_options=self.ocr_options(source);adaptive=self.smart_flags["adaptive"].get();stable=self.smart_flags["stable"].get()
+        quick=self.quick_hide.get()
         try:
             self.region=bounds_candidates(target)[0]
-            self.make_overlay();self.overlay.withdraw()
+            self.make_overlay();self.caption_live=True;self.overlay.withdraw()
             self.fast_target=target;self.fast_rect=None;self.fast_visible=False
             self.region_label.configure(text="Okno: "+target.title[:42])
             self.live=True;self.source_name="okno";self.input_path=None
@@ -853,7 +944,7 @@ class App:
         def run(token):
             run_window(token,target,source,destination,checked_tag,style,
                        lambda img,result,pending:self.post(self.fast_result,token,target,img,result,pending),
-                       lambda message:self.post(self.fast_status,token,message),translator=translator,period=period,silent=silent,ocr_settings=ocr_options,adaptive=adaptive,stable=stable)
+                       lambda message:self.post(self.fast_status,token,message),translator=translator,period=period,silent=silent,ocr_settings=ocr_options,adaptive=adaptive,stable=stable,quick=quick)
         self.launch_job(run,f"{'Cichy odczyt + OCR' if silent else 'Szybkie tłumaczenie okna'}: cel {period:.1f} s • uruchamiam przechwytywanie…")
         self.hotkeys=OverlayHotkeys(lambda action:self.post(self.pin_hotkey,action));self.hotkeys.start()
         self.root.after(120,lambda:activate(target) if self.fast_target==target else None)
@@ -931,6 +1022,7 @@ class App:
         if self.hotkeys:self.hotkeys.close()
         self.hotkeys=None;self.pin_requests=None
     def stop(self):
+        self.speech.stop()
         if self.job:self.job.set();self.msg("Zatrzymywanie…")
         self.release_pin()
         self.drop_overlay()
@@ -959,6 +1051,7 @@ class App:
         if self.installing:
             messagebox.showinfo("OCR","Poczekaj na zakończenie instalacji pakietu Windows.",parent=self.root);return
         self.closing=True
+        self.speech.stop()
         self.warm_cancel.set()
         if self.job:self.job.set()
         self.release_pin()
@@ -993,6 +1086,13 @@ def main():
         assert app.save_memory.get() and not app.offline_mode.get()
         assert app.dictionary_enabled.get() and app.interval.get()=="0,1 s"
         assert not app.silent_read.get()
+        assert app.hybrid.get() and app.quick_hide.get() and not app.read_captions.get()
+        app.open_caption_options();root.update()
+        assert app.caption_dialog.winfo_exists()
+        app.caption_expiry.set("2 s");app.save_preferences()
+        assert app.memory.preference("expiry_2",False)
+        app.caption_expiry.set("Bez limitu");app.save_preferences()
+        app.caption_dialog.destroy();root.update()
         app.silent_read.set(True);app.save_preferences();assert app.memory.preference("silent_read",False)
         app.silent_read.set(False);app.save_preferences()
         assert app.ocr_dictionary.stats()["en"]>45000 and app.ocr_dictionary.stats()["pl"]>48000

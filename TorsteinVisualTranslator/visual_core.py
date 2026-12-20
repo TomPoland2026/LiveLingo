@@ -36,6 +36,7 @@ class Rendered:
     overlay:Image.Image
     rows:list[Row]
     skipped:int=0
+    visible_rows:list[Row]|None=None
 
 def normalize_lines(raw,size):
     """Clip OCR boxes to original image pixel space and reject malformed detections."""
@@ -186,7 +187,7 @@ def render(source,rows,style="auto",skipped=0,tile_cache=None):
                 if w*h<=500_000:tile_cache[cache_key]=tile
         overlay.alpha_composite(tile,(x,y))
     combined=Image.alpha_composite(img.convert("RGBA"),overlay).convert("RGB")
-    return Rendered(combined,overlay,list(rows),skipped)
+    return Rendered(combined,overlay,list(rows),skipped,list(rows))
 
 def load_image(path):
     with Image.open(path) as open_image:
@@ -195,11 +196,13 @@ def load_image(path):
 
 class Translator:
     """One bounded worker pool and in-memory translation cache, only sends text."""
-    def __init__(self,source,target,request=None,*,memory=None,offline=False,save=True,on_memory_error=None,local_request=None,local_batch_request=None,profile="balanced",ocr_corrector=None,context=False,glossary=False,language_detector=None):
+    def __init__(self,source,target,request=None,*,memory=None,offline=False,save=True,on_memory_error=None,local_request=None,local_batch_request=None,profile="balanced",ocr_corrector=None,context=False,glossary=False,language_detector=None,fallback_request=None):
         self.source=source;self.target=target;self.request=request or self._online
         self.cache=OrderedDict();self.lock=threading.Lock()
         self.memory=memory;self.offline=offline;self.save=save;self.on_memory_error=on_memory_error
         self.memory_failed=False
+        self.fallback_request=fallback_request if not offline else None
+        self.online_retry_at=0.0
         self.local_request=local_request;self.local_batch_request=local_batch_request if offline else None
         self.cache_only=offline and local_request is None and local_batch_request is None
         self.ocr_corrector=ocr_corrector
@@ -287,7 +290,7 @@ class Translator:
             q=text[start:end]
             params=urllib.parse.urlencode({"client":"gtx","sl":self.source,"tl":self.target,"dt":"t","q":q})
             req=urllib.request.Request("https://translate.googleapis.com/translate_a/single?"+params,headers={"User-Agent":"TorsteinVisualTranslator/1.0"})
-            with urllib.request.urlopen(req,timeout=12) as response:
+            with urllib.request.urlopen(req,timeout=3 if self.fallback_request else 12) as response:
                 raw=response.read(256001)
             if len(raw)>256000:raise ValueError("Za duża odpowiedź.")
             data=json.loads(raw);part="".join(segment[0] or "" for segment in data[0] if isinstance(segment,list) and segment)
@@ -304,7 +307,21 @@ class Translator:
             value,error=self.translate_many([key],cancel)[key]
             if error:raise RuntimeError(error)
             return value
-        result=str(self.local_request(key,cancel) if self.offline else self.request(key)).strip()
+        if self.offline:
+            result=str(self.local_request(key,cancel)).strip()
+        elif self.fallback_request:
+            with self.lock:retry_at=self.online_retry_at
+            try:
+                if time.monotonic()<retry_at:raise RuntimeError("Online chwilowo niedostępne.")
+                result=str(self.request(key) or "").strip()
+                if not result:raise ValueError("Pusta odpowiedź online.")
+            except InterruptedError:raise
+            except Exception:
+                if cancel.is_set():raise InterruptedError("Anulowano.")
+                with self.lock:
+                    if time.monotonic()>=self.online_retry_at:self.online_retry_at=time.monotonic()+25
+                result=str(self.fallback_request(key,cancel) or "").strip()
+        else:result=str(self.request(key)).strip()
         if not result:raise ValueError("Pusta odpowiedź.")
         if cancel.is_set():raise InterruptedError("Anulowano.")
         if self.memory and self.save:

@@ -81,6 +81,13 @@ def main():
                     print(f"SMART_PROFILE {profile} 12 lines {time.perf_counter()-start:.3f}s",flush=True)
                 detected=models.translate_many("auto","pl",["Open the door.","Otwórz drzwi."],cancel,profile="gaming",language_detector=lambda text:detect_language(text,dictionary))
                 assert "drzwi" in detected[0].casefold() and detected[1]=="Otwórz drzwi.",detected
+                # Simulate an unavailable public service while using actual local model inference.
+                for src,dst,original,match in [("en","pl","Please close the door.","drzwi"),("pl","en","Proszę otworzyć drzwi.","door")]:
+                    def unavailable(text):raise OSError("simulated online outage")
+                    hybrid=Translator(src,dst,request=unavailable,fallback_request=lambda text,token:models.translate(src,dst,text,token,device="cpu"))
+                    output=hybrid.translate(original,cancel)
+                    assert match in output.casefold(),output
+                    print("REAL HYBRID FALLBACK",src,dst,output,flush=True)
                 # Actual reverse-direction batch; offline and no internet.
                 reverse=models.translate_many("pl","en",["Otwórz drzwi.","Dzień dobry."],cancel,profile="turbo")
                 assert "door" in reverse[0].casefold() and "good" in reverse[1].casefold(),reverse
