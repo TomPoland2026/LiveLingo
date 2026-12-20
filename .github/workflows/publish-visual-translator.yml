@@ -1,7 +1,7 @@
 name: Torstein Visual Translator - Windows preview
 on:
   push:
-    branches: [torstein-visual-translator-preview-1.8]
+    branches: [torstein-visual-translator-preview-1.9]
   workflow_dispatch:
 permissions:
   contents: read
@@ -61,8 +61,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          unzip -tq Torstein_Visual_Translator_1.8_Windows.zip
-          sha256sum Torstein_Visual_Translator_1.8_Windows.zip > SHA256SUMS-Visual-Translator.txt
-          gh release create torstein-visual-translator-v1.8-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "Torstein Visual Translator 1.8 — Windows (preview)" --notes "Dwa lokalne modele tłumaczenia EN ↔ PL działające na CPU; jednorazowe pobranie z kontrolą SHA-256, tłumaczenie nowych napisów bez Internetu, zachowana pamięć SQLite, tryb pod kursorem i wszystkie dotychczasowe funkcje. LiveLingo i wcześniejsze wydania pozostają bez zmian." Torstein_Visual_Translator_1.8_Windows.zip SHA256SUMS-Visual-Translator.txt
-
-# Preview 1.8: verify model installation and inference before publishing.
+          unzip -tq Torstein_Visual_Translator_1.9_Windows.zip
+          sha256sum Torstein_Visual_Translator_1.9_Windows.zip > SHA256SUMS-Visual-Translator.txt
+          gh release create torstein-visual-translator-v1.9-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "Torstein Visual Translator 1.9 Turbo AI — Windows (preview)" --notes "Turbo AI: lokalne tłumaczenie napisów EN ↔ PL partiami, trzy profile wydajności i kontekstu, opcjonalna CUDA z powrotem do CPU, przyrostowe OCR i odczyt dostępności pod kursorem. Modele i pamięć z 1.8 pozostają zgodne. Wszystkie dotychczasowe funkcje zachowane. LiveLingo i wcześniejsze wydania pozostają bez zmian." Torstein_Visual_Translator_1.9_Windows.zip SHA256SUMS-Visual-Translator.txt

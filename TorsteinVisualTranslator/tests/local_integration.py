@@ -36,7 +36,35 @@ def main():
                     assert expected in value.casefold(),(text,value)
                     assert memory.lookup_many(source,target,[text])[text]==value
                     assert t.translate(text,cancel)==value
-                t=Translator("en","pl",offline=True,local_request=lambda key,token:models.translate("en","pl",key,token))
+                # Compare the same warmed model and same input using separate calls vs real batch.
+                corpus=["Open the door.","Close the window.","Save the game.","Choose a new language.",
+                        "Continue to the next level.","Check your inventory.","Return to the city.","Press the button.",
+                        "The house is near the river.","Welcome to our village.","Please wait a moment.","Take the next road."]
+                import statistics
+                for direction in [("en","pl"),("pl","en")]:
+                    models.warm(*direction,cancel,device="cpu")
+                def benchmark(fn):
+                    times=[];result=None
+                    for _ in range(3):
+                        before=time.perf_counter();result=fn();times.append(time.perf_counter()-before)
+                    assert len(result)==len(corpus) and all(v.strip() for v in result)
+                    return statistics.median(times),result
+                separate,baseline=benchmark(lambda:[models.translate("en","pl",text,cancel,profile="balanced") for text in corpus])
+                batched,balanced=benchmark(lambda:models.translate_many("en","pl",corpus,cancel,profile="balanced"))
+                turbo,fast=benchmark(lambda:models.translate_many("en","pl",corpus,cancel,profile="turbo"))
+                accurate,quality=benchmark(lambda:models.translate_many("en","pl",corpus,cancel,profile="accurate"))
+                print(f"BENCHMARK_CPU 12 lines: sequential_beam2={separate:.3f}s batch_beam2={batched:.3f}s turbo_beam1={turbo:.3f}s accurate_beam4={accurate:.3f}s",flush=True)
+                for values in (baseline,balanced,fast,quality):
+                    assert "drzwi" in values[0].casefold(),values
+                    assert "okno" in values[1].casefold(),values
+                # Actual reverse-direction batch; offline and no internet.
+                reverse=models.translate_many("pl","en",["Otwórz drzwi.","Dzień dobry."],cancel,profile="turbo")
+                assert "door" in reverse[0].casefold() and "good" in reverse[1].casefold(),reverse
+                print("REAL PROFILES AND REVERSE BATCH",reverse,flush=True)
+                # Fallback from an unavailable GPU on the standard CPU-only runner.
+                auto=models.translate("en","pl","Open the door.",cancel,profile="turbo",device="auto")
+                assert "drzwi" in auto.casefold();print("AUTO BACKEND:",models.backend,flush=True)
+                t=Translator("en","pl",offline=True,local_batch_request=lambda keys,token:models.translate_many("en","pl",keys,token,profile="turbo"))
                 scheduler=LiveTranslations(t,cancel)
                 try:
                     scheduler.set_lines([Line("Close the window.",(0,0,200,30))])

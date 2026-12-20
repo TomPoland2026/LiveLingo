@@ -9,7 +9,8 @@ import re
 import threading
 import time
 from PIL import ImageGrab
-from native_ocr import NativeEngine
+from native_ocr import NativeEngine,AccessibleReader
+from contextlib import ExitStack
 from visual_core import normalize_lines,Line
 
 AUTO="Automatycznie EN ↔ PL"
@@ -190,7 +191,7 @@ class HoverResult:
     error:str=""
 
 def run_hover(cancel,control,mode,tags,translators,publish,*,dwell=.30,period=.85,
-              capture=grab_crop,monitor=monitor_bounds,engine_factory=NativeEngine):
+              capture=grab_crop,monitor=monitor_bounds,engine_factory=NativeEngine,direct=False,reader_factory=AccessibleReader):
     """One local OCR producer, two bounded network workers; no stale request queue."""
     stopped=threading.Event()
     class SessionCancel:
@@ -201,7 +202,9 @@ def run_hover(cancel,control,mode,tags,translators,publish,*,dwell=.30,period=.8
     def emit(rev,result):
         if not active.is_set() and control.current(rev):publish(rev,result)
     try:
-        with engine_factory(next(iter(tags.values())),active) as engine:
+        with ExitStack() as stack:
+            reader=stack.enter_context(reader_factory(active)) if direct else None
+            engine=stack.enter_context(engine_factory(next(iter(tags.values())),active))
             while not active.is_set():
                 now=time.monotonic();rev,point,since=control.snapshot()
                 if rev!=revision:
@@ -217,19 +220,35 @@ def run_hover(cancel,control,mode,tags,translators,publish,*,dwell=.30,period=.8
                     cancel.wait(.04);continue
                 if now>=next_capture:
                     next_capture=now+period
-                    bounds=monitor(point);crop=capture_bounds(point,bounds);image=capture(crop)
-                    digest=hashlib.blake2b(image.tobytes(),digest_size=12).digest()
+                    bounds=monitor(point);crop=capture_bounds(point,bounds)
+                    direct_text=reader.text_at(point) if reader else None
+                    if not control.current(rev):continue
+                    local=(point[0]-crop[0],point[1]-crop[1])
+                    if direct_text:
+                        # No capture, no OCR when the visible control supplies a useful name.
+                        digest=("uia",direct_text)
+                    else:
+                        image=capture(crop)
+                        digest=("ocr",hashlib.blake2b(image.tobytes(),digest_size=12).digest())
                     if digest!=last_digest:
-                        last_digest=digest;local=(point[0]-crop[0],point[1]-crop[1]);candidates=[]
-                        for lang,tag in tags.items():
-                            if not control.current(rev) or active.is_set():break
-                            engine.language=tag
-                            data=engine.recognize(image)
-                            if (int(data["width"]),int(data["height"]))!=image.size:raise RuntimeError("Silnik OCR zwrócił niezgodny rozmiar obrazu.")
-                            found=closest_line(normalize_lines(data["lines"],image.size),local)
-                            if found:candidates.append((lang,found))
+                        last_digest=digest;candidates=[]
+                        if direct_text:
+                            line=Line(direct_text,(local[0],local[1],local[0]+1,local[1]+1))
+                        else:
+                            for lang,tag in tags.items():
+                                if not control.current(rev) or active.is_set():break
+                                engine.language=tag
+                                data=engine.recognize(image)
+                                if (int(data["width"]),int(data["height"]))!=image.size:raise RuntimeError("Silnik OCR zwrócił niezgodny rozmiar obrazu.")
+                                found=closest_line(normalize_lines(data["lines"],image.size),local)
+                                if found:
+                                    candidates.append((lang,found))
+                                    if all(t.profile=="turbo" and t.local_batch_request for t in translators.values()):
+                                        pl,en=language_evidence(found.text)
+                                        # Fast path only when language evidence is strong and OCR agrees.
+                                        if (lang=="en" and en>=8 and en>pl+4) or (lang=="pl" and pl>=8 and pl>en+4):break
+                            line=choose_ocr(candidates,local)
                         if not control.current(rev):continue
-                        line=choose_ocr(candidates,local)
                         if line is None:
                             desired=None;emit(rev,None)
                         else:

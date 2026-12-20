@@ -22,15 +22,16 @@ def command(script):
     return [powershell(),"-NoLogo","-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",str(ROOT/script)]
 
 class NativeEngine:
-    def __init__(self,language, cancel=None,timeout=50):
+    def __init__(self,language, cancel=None,timeout=50,script="Bridge.ps1"):
         self.language=language
         self.cancel=cancel or threading.Event()
         self.timeout=timeout
+        self.script=script
         self.process=None
         self.responses=queue.Queue()
         self.reader=None
     def __enter__(self):
-        self.process=subprocess.Popen(command("Bridge.ps1"),stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+        self.process=subprocess.Popen(command(self.script),stdin=subprocess.PIPE,stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,encoding="utf-8",text=True,bufsize=1,
             creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         def receive():
@@ -59,8 +60,8 @@ class NativeEngine:
         return self._request({"action":"languages"})["languages"]
     def recognize(self,image):
         with tempfile.TemporaryDirectory(prefix="torstein-visual-") as tmp:
-            path=Path(tmp)/"screen.png"
-            image.convert("RGB").save(path,"PNG",compress_level=1)
+            path=Path(tmp)/"screen.bmp"
+            image.convert("RGB").save(path,"BMP")
             return self._request({"action":"layout","path":str(path),"language":self.language})["result"]
     def pdf_image(self,path,page):
         from PIL import Image
@@ -86,3 +87,42 @@ class NativeEngine:
             if self.reader:self.reader.join(timeout=2)
             if p.stdout:p.stdout.close()
             self.process=None
+
+class AccessibleReader:
+    def __init__(self,cancel):
+        self.cancel=cancel;self.engine=None
+        self.ready=threading.Event();self.startup=None
+    def __enter__(self):
+        try:
+            self.engine=NativeEngine("auto",self.cancel,timeout=6,script="AccessibleBridge.ps1")
+            self.engine.__enter__()
+            engine=self.engine
+            # Startup assemblies can take longer than a hover. Start independently of OCR.
+            def warm():
+                try:
+                    engine._request({"action":"ping"})
+                    engine.timeout=.35
+                    self.ready.set()
+                except Exception:pass
+            self.startup=threading.Thread(target=warm,daemon=True);self.startup.start()
+        except Exception:self.engine=None
+        return self
+    def text_at(self,point):
+        if not self.engine or not self.ready.is_set():return None
+        try:
+            value=self.engine._request({"action":"point","x":point[0],"y":point[1]}).get("text")
+            if isinstance(value,str) and 1<len(value)<=300 and any(c.isalpha() for c in value):return value.strip()
+        except Exception:
+            # Do not let an unresponsive provider stall OCR. Kill the separate bridge.
+            self.close()
+        return None
+    def close(self):
+        if self.engine:
+            try:
+                if self.engine.process and self.engine.process.poll() is None:self.engine.process.kill()
+            except OSError:pass
+            if self.startup:self.startup.join(timeout=.5)
+            try:self.engine.__exit__(None,None,None)
+            except Exception:pass
+            self.engine=None
+    def __exit__(self,*args):self.close()

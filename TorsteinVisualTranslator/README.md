@@ -1,4 +1,4 @@
-# Torstein Visual Translator 1.8 — Windows (wersja testowa)
+# Torstein Visual Translator 1.9 Turbo AI — Windows (wersja testowa)
 
 Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyciu lokalnego Torstein OCR (Windows.Media.Ocr), tłumaczy go i umieszcza w obszarach wykrytych przez OCR.
 
@@ -8,6 +8,22 @@ Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyci
 2. Uruchom `START.bat`. Windows 10/11 x64. Jeśli nie masz Python 3.12 x64 z Tkinter, launcher zaproponuje instalację oficjalnego, podpisanego instalatora do profilu użytkownika. Pillow, Windows Capture i wymagane biblioteki (około 52 MB dodatkowego pobrania) są instalowane automatycznie z PyPI z weryfikacją skrótów. Nie wymaga instalacji Tesseracta ani uprawnień administratora.
 3. Domyślnie angielski → polski. Wybierz inny język, jeśli potrzebujesz. Program sam sprawdzi dostępność OCR przed tłumaczeniem. Gdy zabraknie modelu, wybierz **Tak** i potwierdź zgodę administratora w Windows (UAC). Instalator pobierze wyłącznie wymagane oficjalne składniki Basic i OCR przez Windows Update, bez zmieniania języka wyświetlania. W razie potrzeby program poprosi o restart. Przycisk **Języki OCR Windows** wyświetla teraz stan zainstalowanych modeli i umożliwia instalację wybranego. Polski OCR nie jest potrzebny, jeśli jedynie tłumaczysz na polski.
 4. Jeśli korzystasz z trybu online, przy pierwszym tłumaczeniu aplikacja pyta o zgodę na wysłanie odczytanych napisów do usługi Google Translate. OCR działa lokalnie; nie wysyła zdjęć ani zrzutów ekranu. Nie wpisuj danych poufnych w tłumaczonych obszarach.
+
+## Nowość 1.9 – Turbo AI (offline i wydajność)
+
+Dotychczasowe modele EN ↔ PL z wersji 1.8 i pamięć SQLite są automatycznie wykorzystywane. Nie trzeba ich pobierać ponownie. Wybierz **Tylko offline**, a następnie profil i urządzenie:
+
+- **Turbo** – jedno najlepsze przewidywanie, partie do 12 nowych wierszy, krótsze czasy skanowania kursora i szybkiego okna. Priorytetem jest szybkość; niejednoznaczne tłumaczenia mogą być słabsze.
+- **Zrównoważony** – domyślny profil, partie do 8 wierszy i sprawdzanie dwóch kandydatów tłumaczenia.
+- **Dokładny AI** – do 4 kandydatów, partie do 6 wierszy oraz łączenie prawdopodobnych kontynuacji zdania (do 4 wierszy w jednej kolumnie). Wielowierszowe tłumaczenie dopasowuje się do wspólnego prostokąta. Nie zmieniamy wag Argos ani nie obiecujemy gwarantowanego wzrostu jakości; profil może pomóc przy kontekście i niejednoznacznościach kosztem dodatkowej pracy.
+- **Auto NVIDIA / CPU** – próba użycia zgodnej karty NVIDIA z bibliotekami CUDA 12.x, a w razie braku bibliotek, pamięci GPU lub błędu bezpieczny powrót na CPU INT8 (bez sieci). GPU jest opcjonalne. CTranslate2 nie wymaga karty graficznej. Aby nie odbierać zasobów grze, wybierz **CPU (gry)**. Jeżeli GPU nie działa, sprawdź sterownik NVIDIA i [CUDA 12.x](https://developer.nvidia.com/cuda-12-8-0-download-archive); nie instalujemy sterowników ani CUDA bez zgody użytkownika. Po instalacji uruchom program ponownie. Aktualny użyty silnik pokazuje status tłumaczenia.
+- Automatyczne rozgrzewanie aktualnie wybranego modelu po uruchomieniu, jeśli offline jest aktywne. Nowe wiersze są przetwarzane w partiach; najnowsza klatka ma pierwszeństwo, a gotowe wyniki z pamięci pojawiają się bez czekania. Pamięć ma nadal priorytet przed modelem, także przy zmianie profilu, więc profil wpływa na nowe tłumaczenia. Jeśli chcesz ponownie przetłumaczyć konkretny stary wpis, usuń go lub popraw w historii. 
+- Ostrożne ponowne wykorzystanie pamięci dla takich samych napisów różniących się wyłącznie odstępami (lub kanonicznym zapisem Unicode). Nie zgadujemy tłumaczeń dla zmienionych liczb, słów i negacji.
+- OCR wykorzystuje szybszy transfer BMP do lokalnego silnika Windows, ponownie używa silnika językowego i sprawdza zmiany w obrazie. W ciągłym trybie okna/ekranu niewielka zmiana powoduje skanowanie jej obszaru z zapasem; reszta odczytanych wierszy jest zachowana. Jeśli kadr zmienił się znacznie, występuje niepełny wiersz na krawędzi lub potrzebna jest weryfikacja, następuje pełny odczyt. W dynamicznej grze nadal może być konieczny odczyt całej klatki.
+- **Odczyt tekstu pod kursorem** próbuje pobrać nazwę widocznego elementu Windows przez UI Automation bez zrzutu ekranu. Nie odczytuje pól edycji, haseł ani zawartości dokumentu. Jeśli aplikacja nie udostępnia odpowiedniej nazwy (częste w grach), używany jest standardowy OCR; opcję można wyłączyć. Szybki tryb AUTO może skrócić podwójny OCR tylko przy silnych dowodach na EN/PL.
+- Modele działają bez Internetu po pierwszej instalacji. Profil, urządzenie i ustawienie odczytu są zapamiętywane. Wszystkie tryby poprzednich wersji są zachowane.
+
+**Wydajność:** test Windows sprawdza oddzielne zapytania i partie tych samych dwunastu tekstów na rzeczywistym modelu CPU, wszystkie profile, tłumaczenie w obu kierunkach z blokadą żądań internetowych oraz przyrostowe OCR. GPU zależy od komputera i bibliotek — standardowy runner Windows nie ma RTX 3060, więc wykonanie na konkretnym GPU należy sprawdzić na urządzeniu. Dokumentacja: [CTranslate2 – wydajność](https://opennmt.net/CTranslate2/performance.html), [wymagania CUDA](https://opennmt.net/CTranslate2/installation.html).
 
 ## Nowość 1.8 – prawdziwe lokalne tłumaczenie EN ↔ PL
 

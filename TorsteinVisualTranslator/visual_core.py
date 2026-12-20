@@ -12,6 +12,8 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import unicodedata
+import re
 from PIL import Image,ImageDraw,ImageFont,ImageOps
 
 LANGUAGES={"en":"Angielski","pl":"Polski","es":"Hiszpański","de":"Niemiecki","fr":"Francuski","it":"Włoski","pt":"Portugalski","uk":"Ukraiński","ru":"Rosyjski","cs":"Czeski","sk":"Słowacki","nl":"Niderlandzki","sv":"Szwedzki","da":"Duński","no":"Norweski","fi":"Fiński","tr":"Turecki","ja":"Japoński","zh-CN":"Chiński","ko":"Koreański","ar":"Arabski"}
@@ -21,6 +23,7 @@ FONT_PATHS=tuple(str(Path(os.environ.get("WINDIR",r"C:\Windows"))/"Fonts"/n) for
 class Line:
     text:str
     box:tuple[int,int,int,int]
+    lines:int=1
 @dataclass(frozen=True)
 class Row:
     line:Line
@@ -102,6 +105,65 @@ def draw_fitted(text,w,h,color):
     tile.alpha_composite(raw,(max(0,(w-raw.width)//2),max(0,(h-raw.height)//2)))
     return tile
 
+def draw_paragraph(text,w,h,color,lines):
+    """Fit context-aware translations into the original multi-line block."""
+    tile=Image.new("RGBA",(max(1,w),max(1,h)),(0,0,0,0))
+    words=text.split()
+    if not words:return tile
+    draw=ImageDraw.Draw(tile)
+    candidate=None
+    for size in range(max(1,min(120,int(h/max(1,lines)*1.3))),0,-1):
+        f=font(size);rows=[];line=""
+        for word in words:
+            attempt=(line+" "+word).strip()
+            if line and draw.textlength(attempt,font=f)>w-2:
+                rows.append(line);line=word
+            else:line=attempt
+        if line:rows.append(line)
+        paragraph="\n".join(rows)
+        bb=draw.multiline_textbbox((0,0),paragraph,font=f,spacing=max(1,size//7),align="left")
+        if bb[2]-bb[0]<=w-2 and bb[3]-bb[1]<=h-2:
+            candidate=(paragraph,f,bb,max(1,size//7));break
+    if candidate is None:return draw_fitted(text,w,h,color)
+    paragraph,f,bb,spacing=candidate
+    draw.multiline_text((max(0,(w-(bb[2]-bb[0]))//2-bb[0]),max(0,(h-(bb[3]-bb[1]))//2-bb[1])),paragraph,font=f,fill=(*color,255),spacing=spacing,align="left")
+    return tile
+
+def context_lines(lines,cached):
+    """Join only likely continuations in one column, never join known corrected lines."""
+    result=[];group=[]
+    def finish():
+        if not group:return
+        if len(group)==1:result.append(group[0])
+        else:
+            result.append(Line(" ".join(line.text for line in group),
+                (min(line.box[0] for line in group),min(line.box[1] for line in group),
+                 max(line.box[2] for line in group),max(line.box[3] for line in group)),sum(line.lines for line in group)))
+        group.clear()
+    ordered=sorted(lines,key=lambda line:(line.box[1],line.box[0]))
+    for line in ordered:
+        if line.text.strip() in cached:
+            finish();result.append(line);continue
+        if group:
+            prev=group[-1];a,b,c,d=prev.box;x,y,r,z=line.box
+            h=d-b;other=z-y
+            # Consecutive lines must be vertically close, similar height, same column,
+            # and the preceding line must look like an unfinished sentence.
+            join=(len(group)<4 and len(" ".join(l.text for l in group))+len(line.text)<400
+                  and len(prev.text.split())>=3 and len(line.text.split())>=2
+                  and not prev.text.strip().rstrip(chr(34)+chr(39)+")]").endswith((".","!","?",";",":","…"))
+                  and -2<=y-d<=max(8,int(h*.85)) and abs(a-x)<=max(14,int(h*1.1))
+                  and .7<=other/max(1,h)<=1.4 and not re.match(r"^[-•*]|^\d+[.)]",line.text))
+            # Do not obscure an unrelated line inside the proposed rectangle.
+            if join:
+                box=(min(g.box[0] for g in group+[line]),group[0].box[1],max(g.box[2] for g in group+[line]),z)
+                members=set(group+[line])
+                join=not any(o not in members and min(box[2],o.box[2])>max(box[0],o.box[0]) and min(box[3],o.box[3])>max(box[1],o.box[1]) for o in ordered)
+            if not join:finish()
+        group.append(line)
+    finish()
+    return result
+
 def render(source,rows,style="auto",skipped=0,tile_cache=None):
     """Transparent overlay touches only OCR boxes; original pixels elsewhere are unchanged."""
     img=source.convert("RGB");overlay=Image.new("RGBA",img.size,(0,0,0,0))
@@ -109,13 +171,13 @@ def render(source,rows,style="auto",skipped=0,tile_cache=None):
         result=row.translation.strip()
         if row.error or not result or result.casefold()==row.line.text.strip().casefold():continue
         box=padded_box(row.line.box,img.size);x,y,r,b=box;w=r-x;h=b-y
-        cache_key=(box,result,style)
+        cache_key=(box,result,style,row.line.lines)
         tile=tile_cache.get(cache_key) if tile_cache is not None else None
         if tile is None:
             bg=(22,27,35) if style=="dark" else (248,248,248) if style=="light" else sample_color(img,box)
             # Exact chroma key would cut a hole in a live window; avoid it.
             if bg==(255,0,255):bg=(254,0,255)
-            tile=Image.new("RGBA",(w,h),(*bg,255));tile.alpha_composite(draw_fitted(result,w,h,text_color(bg)))
+            tile=Image.new("RGBA",(w,h),(*bg,255));tile.alpha_composite(draw_paragraph(result,w,h,text_color(bg),row.line.lines) if row.line.lines>1 else draw_fitted(result,w,h,text_color(bg)))
             if tile_cache is not None:
                 # Bound memory even for very large regions.
                 if len(tile_cache)>=160:tile_cache.clear()
@@ -131,12 +193,14 @@ def load_image(path):
 
 class Translator:
     """One bounded worker pool and in-memory translation cache, only sends text."""
-    def __init__(self,source,target,request=None,*,memory=None,offline=False,save=True,on_memory_error=None,local_request=None):
+    def __init__(self,source,target,request=None,*,memory=None,offline=False,save=True,on_memory_error=None,local_request=None,local_batch_request=None,profile="balanced"):
         self.source=source;self.target=target;self.request=request or self._online
         self.cache=OrderedDict();self.lock=threading.Lock()
         self.memory=memory;self.offline=offline;self.save=save;self.on_memory_error=on_memory_error
         self.memory_failed=False
-        self.local_request=local_request;self.cache_only=offline and local_request is None
+        self.local_request=local_request;self.local_batch_request=local_batch_request if offline else None
+        self.cache_only=offline and local_request is None and local_batch_request is None
+        self.profile=profile;self.batch_size={"turbo":12,"balanced":8,"accurate":6}.get(profile,8)
     def _memory_error(self,error):
         with self.lock:
             first=not self.memory_failed
@@ -159,6 +223,19 @@ class Translator:
                 found.update(stored)
                 with self.lock:
                     for key,value in stored.items():self._cache_value(key,value)
+        # Reuse only whitespace/Unicode-canonical variants for local models.
+        # Never fuzzy-match a changed word, negation, punctuation or number.
+        if self.offline and self.local_batch_request:
+            aliases={key:unicodedata.normalize("NFC"," ".join(key.split())) for key in keys if key not in found}
+            aliases={key:value for key,value in aliases.items() if key!=value}
+            alias_hits={}
+            if aliases:
+                with self.lock:
+                    alias_hits={value:self.cache[value] for value in aliases.values() if value in self.cache}
+                if self.memory:
+                    try:alias_hits.update(self.memory.lookup_many(self.source,self.target,list(aliases.values())))
+                    except Exception as e:self._memory_error(e)
+                found.update({key:alias_hits[value] for key,value in aliases.items() if value in alias_hits})
         if self.source==self.target:
             found.update((key,key) for key in keys if key not in found)
         return found
@@ -186,6 +263,10 @@ class Translator:
         cached=self.cached_many([key])
         if key in cached:return cached[key]
         if self.cache_only:raise RuntimeError("Brak tłumaczenia w pamięci lub modelu (tryb offline).")
+        if self.local_batch_request:
+            value,error=self.translate_many([key],cancel)[key]
+            if error:raise RuntimeError(error)
+            return value
         result=str(self.local_request(key,cancel) if self.offline else self.request(key)).strip()
         if not result:raise ValueError("Pusta odpowiedź.")
         if cancel.is_set():raise InterruptedError("Anulowano.")
@@ -194,9 +275,46 @@ class Translator:
             except Exception as e:self._memory_error(e)
         with self.lock:self._cache_value(key,result)
         return result
+    def prepare_lines(self,lines):
+        if self.local_batch_request and self.profile=="accurate":
+            return context_lines(lines,self.cached_many([line.text for line in lines]))
+        return list(lines)
+    def translate_many(self,texts,cancel):
+        """Map original text to (translated,error), with memory priority and bounded batching."""
+        if cancel.is_set():raise InterruptedError("Anulowano.")
+        keys=list(dict.fromkeys(t.strip() for t in texts))
+        cached=self.cached_many(keys);results={key:(value,"") for key,value in cached.items()}
+        missing=[key for key in keys if key not in cached]
+        if self.cache_only:
+            results.update((key,("","Brak tłumaczenia w pamięci (tryb offline).")) for key in missing)
+            return results
+        if not self.local_batch_request:
+            for key in missing:
+                try:results[key]=(self.translate(key,cancel),"")
+                except Exception as e:results[key]=("",str(e))
+            return results
+        for start in range(0,len(missing),self.batch_size):
+            if cancel.is_set():raise InterruptedError("Anulowano.")
+            chunk=missing[start:start+self.batch_size]
+            try:
+                output=self.local_batch_request(chunk,cancel)
+                if len(output)!=len(chunk):raise RuntimeError("Niepełna odpowiedź lokalnego modelu.")
+            except InterruptedError:raise
+            except Exception as error:
+                results.update((key,("",str(error))) for key in chunk);continue
+            if cancel.is_set():raise InterruptedError("Anulowano.")
+            valid={key:str(value).strip() for key,value in zip(chunk,output) if str(value).strip()}
+            if self.memory and self.save and valid:
+                try:valid=self.memory.remember_many(self.source,self.target,valid,cancel)
+                except Exception as error:self._memory_error(error)
+            with self.lock:
+                for key,value in valid.items():self._cache_value(key,value)
+            for key in chunk:results[key]=(valid[key],"") if key in valid else ("","Pusta odpowiedź modelu.")
+        return results
+
     def rows(self,lines,cancel,limit=120,on_progress=None):
         """Return rows in OCR order, optionally reporting finished lines while others translate."""
-        selected=list(lines[:limit]);skipped=max(0,len(lines)-limit)
+        selected=self.prepare_lines(lines[:limit]);skipped=max(0,len(lines)-limit)
         unique=list(dict.fromkeys(l.text for l in selected));values={}
         def snapshot():
             return [Row(l,*values[l.text]) for l in selected if l.text in values]
@@ -211,6 +329,14 @@ class Translator:
         pending=[text for text in unique if text not in values]
         if self.cache_only:
             for key in pending:values[key]=("","Brak tłumaczenia w pamięci (tryb offline).")
+            return snapshot(),skipped
+        if pending and self.local_batch_request:
+            if on_progress:on_progress(snapshot(),skipped)
+            for start in range(0,len(pending),self.batch_size):
+                chunk=pending[start:start+self.batch_size]
+                translated=self.translate_many(chunk,cancel)
+                for key in chunk:values[key]=translated[key.strip()]
+                if on_progress and len(values)<len(unique):on_progress(snapshot(),skipped)
             return snapshot(),skipped
         if pending:
             if on_progress and not cancel.is_set():on_progress(snapshot(),skipped)

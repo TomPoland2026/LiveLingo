@@ -71,6 +71,15 @@ class TranslationMemory:
             self.db.execute("INSERT OR IGNORE INTO translations VALUES (?,?,?,?,?,0)",(source,target,original,translated,now()))
             row=self.db.execute("SELECT translated FROM translations WHERE source=? AND target=? AND original=?",(source,target,original)).fetchone()
             return row[0]
+    def remember_many(self,source,target,values,cancel=None):
+        """One transaction, preserving earlier/manual translations."""
+        checked=[valid_entry(source,target,key,value) for key,value in values.items()]
+        with self.lock,self.db:
+            if cancel is not None and cancel.is_set():return dict(values)
+            stamp=now()
+            self.db.executemany("INSERT OR IGNORE INTO translations VALUES (?,?,?,?,?,0)",[(*entry,stamp) for entry in checked])
+            found=self.lookup_many(source,target,values)
+            return {key:found.get(key,value) for key,value in values.items()}
     def edit(self,source,target,original,translated):
         source,target,original,translated=valid_entry(source,target,original,translated)
         with self.lock,self.db:

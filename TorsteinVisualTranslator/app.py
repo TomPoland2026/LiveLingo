@@ -22,6 +22,7 @@ from fast_window import run_window
 from translation_memory import TranslationMemory
 from memory_ui import HistoryDialog
 from local_models import LocalModels,MODELS
+from incremental_ocr import IncrementalOCR
 from hover_translate import AUTO as HOVER_AUTO,EN_PL as HOVER_EN_PL,PL_EN as HOVER_PL_EN,HoverControl,HoverResult,run_hover,get_cursor,tooltip_bounds
 from visual_core import LANGUAGES,Line,Row,Translator,normalize_lines,render,load_image
 
@@ -82,7 +83,7 @@ class Preview(ttk.Frame):
 
 class App:
     def __init__(self,root,memory_path=None):
-        self.root=root;self.root.title("Torstein Visual Translator 1.8");self.root.geometry("1180x790");self.root.minsize(890,660)
+        self.root=root;self.root.title("Torstein Visual Translator 1.9 Turbo AI");self.root.geometry("1180x830");self.root.minsize(890,660)
         self.root.configure(bg=BG);self.root.protocol("WM_DELETE_WINDOW",self.close)
         self.events=queue.Queue();self.job=None;self.thread=None;self.live=False;self.region=None;self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None;self.overlay_item=None;self.overlay_digest=None;self.capture_stable=False;self.overlay_hwnd=None;self.pin_requests=None;self.hotkeys=None;self.fast_target=None;self.fast_rect=None;self.fast_visible=False
         self.original=None;self.result=None;self.source_name="obraz";self.input_path=None;self.consent=False;self.installing=False;self.closing=False;self.selection=None;self.controls=[];self.pending_auto=False;self.load_serial=0
@@ -97,9 +98,18 @@ class App:
             self.memory=None
         self.save_memory=tk.BooleanVar(value=save_pref);self.offline_mode=tk.BooleanVar(value=offline_pref)
         self.models=LocalModels(Path(memory_path).parent/"local_models" if memory_path else None)
+        def pref(key,default):
+            try:return self.memory.preference(key,default) if self.memory else default
+            except Exception:return default
+        self.profile=tk.StringVar(value="Turbo" if pref("profile_turbo",False) else "Dokładny AI" if pref("profile_accurate",False) else "Zrównoważony")
+        self.device=tk.StringVar(value="Auto NVIDIA / CPU" if pref("device_auto",True) else "CPU (gry)")
+        self.direct_text=tk.BooleanVar(value=pref("direct_text",True))
+        self.warm_cancel=threading.Event()
+        self.warming=None
         self.memory_notice=tk.StringVar(value=self.memory_problem or "Pamięć lokalna • zapis na tym komputerze")
         self.local_notice=tk.StringVar(value=self.model_status())
         self.build();self.root.after(25,self.dispatch);self.root.bind("<Map>",self.on_map,add="+")
+        self.root.after(200,self.warm_local)
     def build(self):
         st=ttk.Style(self.root);st.theme_use("clam")
         st.configure(".",background=BG,foreground=FG,font=("Segoe UI",10));st.configure("TFrame",background=BG)
@@ -184,6 +194,14 @@ class App:
         local_tools=ttk.Frame(outer);local_tools.pack(fill="x",pady=(0,6))
         self.local_button=button(local_tools,"Modele offline EN ↔ PL",self.install_local_models,True)
         ttk.Label(local_tools,textvariable=self.local_notice,style="Muted.TLabel",wraplength=600).pack(side="left",fill="x",expand=True)
+        perf=ttk.Frame(outer);perf.pack(fill="x",pady=(0,5))
+        ttk.Label(perf,text="Profil offline",style="Muted.TLabel").pack(side="left",padx=(0,6))
+        profile=ttk.Combobox(perf,textvariable=self.profile,values=["Turbo","Zrównoważony","Dokładny AI"],state="readonly",width=17)
+        profile.pack(side="left",padx=(0,10));self.controls.append((profile,"readonly"));profile.bind("<<ComboboxSelected>>",lambda e:self.save_preferences())
+        device=ttk.Combobox(perf,textvariable=self.device,values=["Auto NVIDIA / CPU","CPU (gry)"],state="readonly",width=19)
+        device.pack(side="left",padx=(0,10));self.controls.append((device,"readonly"));device.bind("<<ComboboxSelected>>",lambda e:self.save_preferences())
+        direct=ttk.Checkbutton(perf,text="Odczyt tekstu pod kursorem",variable=self.direct_text,command=self.save_preferences)
+        direct.pack(side="left");self.controls.append((direct,"normal"))
         previews=ttk.Panedwindow(outer,orient="horizontal");previews.pack(fill="both",expand=True)
         self.left=Preview(previews,"ORYGINAŁ");self.right=Preview(previews,"TŁUMACZENIE W OBRAZIE")
         previews.add(self.left,weight=1);previews.add(self.right,weight=1)
@@ -203,6 +221,20 @@ class App:
         if self.history_dialog and self.history_dialog.window.winfo_exists():
             self.history_dialog.window.lift();return
         self.history_dialog=HistoryDialog(self.root,self.memory)
+    def model_profile(self):
+        return {"Turbo":"turbo","Zrównoważony":"balanced","Dokładny AI":"accurate"}[self.profile.get()]
+    def model_device(self):
+        return "auto" if self.device.get().startswith("Auto") else "cpu"
+    def warm_local(self):
+        if self.closing or self.job or not self.offline_mode.get():return
+        source,target,_,_=self.settings()
+        if not self.models.supports(source,target):return
+        if self.warming and self.warming.is_alive():return
+        device=self.model_device();cancel=self.warm_cancel
+        def warm():
+            try:self.models.warm(source,target,cancel,device)
+            except Exception:pass # actual translation reports errors, never disables offline.
+        self.warming=threading.Thread(target=warm,daemon=True);self.warming.start()
     def model_status(self):
         count=sum(self.models.available(pair) for pair in MODELS)
         if self.offline_mode.get():
@@ -228,12 +260,18 @@ class App:
         try:
             self.memory.set_preference("save",self.save_memory.get())
             self.memory.set_preference("offline",self.offline_mode.get())
+            self.memory.set_preference("profile_turbo",self.profile.get()=="Turbo")
+            self.memory.set_preference("profile_accurate",self.profile.get()=="Dokładny AI")
+            self.memory.set_preference("device_auto",self.model_device()=="auto")
+            self.memory.set_preference("direct_text",self.direct_text.get())
+            self.root.after(150,self.warm_local)
         except Exception as e:self.memory_notice.set("Nie zapisano ustawień: "+str(e))
     def new_translator(self,source,target):
         # Snapshot Tk variables on the GUI thread before starting any worker.
         offline=self.offline_mode.get()
-        local_request=(lambda text,cancel:self.models.translate(source,target,text,cancel)) if offline and self.models.supports(source,target) else None
-        return Translator(source,target,memory=self.memory,offline=offline,local_request=local_request,save=self.save_memory.get(),
+        profile=self.model_profile();device=self.model_device()
+        batch=(lambda texts,cancel:self.models.translate_many(source,target,texts,cancel,profile=profile,device=device)) if offline and self.models.supports(source,target) else None
+        return Translator(source,target,memory=self.memory,offline=offline,local_batch_request=batch,profile=profile,save=self.save_memory.get(),
                           on_memory_error=lambda error:self.post(self.memory_notice.set,"Błąd pamięci • "+error))
     def msg(self,text):self.status.set(text)
     def set_busy(self,yes):
@@ -432,7 +470,7 @@ class App:
         if not self.live or self.root.state()!="iconic":self.left.set(img);self.right.set(result.image)
         errs=sum(bool(row.error) for row in result.rows)
         translated=sum(not row.error and row.translation!=row.line.text for row in result.rows)
-        self.msg(("OFFLINE • " if self.offline_mode.get() else "")+("Tłumaczenie w toku • " if partial else "")+f"OCR: {len(result.rows)} wierszy • przetłumaczono {translated}"+((f" • bez tłumaczenia: {errs} (oryginał zachowany)" if self.offline_mode.get() else f" • błędy: {errs} (oryginał zachowany)") if errs else "")+(f" • pominięto {result.skipped} – wybierz mniejszy obszar" if result.skipped else ""))
+        self.msg((f"OFFLINE • {self.models.backend} • " if self.offline_mode.get() else "")+("Tłumaczenie w toku • " if partial else "")+f"OCR: {len(result.rows)} wierszy • przetłumaczono {translated}"+((f" • bez tłumaczenia: {errs} (oryginał zachowany)" if self.offline_mode.get() else f" • błędy: {errs} (oryginał zachowany)") if errs else "")+(f" • pominięto {result.skipped} – wybierz mniejszy obszar" if result.skipped else ""))
     def change_opacity(self,*args):
         value=int(self.opacity.get());self.opacity_label.configure(text=f"{value}%")
         if self.overlay:
@@ -582,6 +620,7 @@ class App:
             return
         def run(token):
             last=None;last_error=False;retry_at=0.0
+            incremental=IncrementalOCR()
             steady=SteadyRows(persistent=keep);tiles={}
             with NativeEngine(ocr,token) as engine:
                 while not token.is_set():
@@ -591,9 +630,7 @@ class App:
                     digest=hashlib.blake2b(img.tobytes(),digest_size=12).digest()
                     if digest==last and not steady.needs_followup and (not last_error or started<retry_at):
                         token.wait(period);continue
-                    data=engine.recognize(img)
-                    if (int(data["width"]),int(data["height"]))!=img.size:raise RuntimeError("Silnik OCR zwrócił niezgodny rozmiar obrazu.")
-                    lines=normalize_lines(data["lines"],img.size)
+                    lines=incremental.recognize(engine,img,force=steady.needs_followup or digest==last)
                     def partial(rows,skipped):
                         if not token.is_set():
                             visible=steady.partial(rows)
@@ -648,6 +685,8 @@ class App:
     def begin_hover(self,mode,tags):
         if self.job or not self.allow():return
         translators={src:self.new_translator(src,"pl" if src=="en" else "en") for src in tags}
+        direct=self.direct_text.get()
+        turbo=self.offline_mode.get() and self.model_profile()=="turbo"
         self.drop_overlay()
         self.hover_control=control=HoverControl()
         self.live=True
@@ -657,7 +696,7 @@ class App:
         except Exception as e:
             self.drop_overlay();self.live=False;messagebox.showerror("Tłumaczenie pod kursorem",str(e),parent=self.root);return
         def run(token):
-            run_hover(token,control,mode,tags,translators,lambda rev,result:self.post(self.hover_result,token,rev,result))
+            run_hover(token,control,mode,tags,translators,lambda rev,result:self.post(self.hover_result,token,rev,result),direct=direct,dwell=.20 if turbo else .30,period=.50 if turbo else .85)
         self.launch_job(run,"Tłumaczenie pod kursorem • zatrzymaj mysz nad tekstem. Ctrl+Alt+F9 kończy tryb.")
         self.hotkeys=OverlayHotkeys(lambda action:self.post(self.pin_hotkey,action));self.hotkeys.start()
         self.root.after(70,self.watch_hover,self.job)
@@ -765,7 +804,7 @@ class App:
         self.move_fast_overlay(rect)
         self.overlay_result(token,img,result,pending)
         self.fast_visibility(self.root.state()=="iconic" and target_active(target))
-        self.msg(("OFFLINE • " if self.offline_mode.get() else "")+"Szybkie OCR • "+("tłumaczę nowe wiersze…" if pending else f"{len(result.rows)} wierszy • {sum(bool(r.error) for r in result.rows)} bez tłumaczenia • Ctrl+Alt+F9: zatrzymaj"))
+        self.msg((f"OFFLINE • {self.models.backend} • " if self.offline_mode.get() else "")+"Szybkie OCR • "+("tłumaczę nowe wiersze…" if pending else f"{len(result.rows)} wierszy • {sum(bool(r.error) for r in result.rows)} bez tłumaczenia • Ctrl+Alt+F9: zatrzymaj"))
     def publish_pin(self,token,img,result):
         if self.job is not token or token.is_set() or self.pin_requests is None:return
         if result.overlay.getchannel("A").getbbox() is None:
@@ -828,6 +867,7 @@ class App:
         if self.installing:
             messagebox.showinfo("OCR","Poczekaj na zakończenie instalacji pakietu Windows.",parent=self.root);return
         self.closing=True
+        self.warm_cancel.set()
         if self.job:self.job.set()
         self.release_pin()
         self.drop_overlay()
@@ -859,6 +899,12 @@ def main():
         assert app.hover_button.cget("text")=="Tłumacz pod kursorem"
         assert app.hover_direction.get()==HOVER_AUTO
         assert app.save_memory.get() and not app.offline_mode.get()
+        assert app.profile.get()=="Zrównoważony" and app.device.get()=="Auto NVIDIA / CPU"
+        app.profile.set("Turbo");app.device.set("CPU (gry)");app.save_preferences()
+        assert app.memory.preference("profile_turbo",False) and not app.memory.preference("device_auto",True)
+        app.profile.set("Dokładny AI");app.save_preferences()
+        assert app.model_profile()=="accurate" and app.memory.preference("profile_accurate",False)
+        app.profile.set("Zrównoważony");app.device.set("Auto NVIDIA / CPU");app.save_preferences()
         app.memory.remember("en","pl","Welcome","Witaj")
         app.open_history();root.update()
         assert len(app.history_dialog.tree.get_children())==1

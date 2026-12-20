@@ -7,6 +7,7 @@ from fast_capture import WgcStream,PillowStream,target_exists,target_active,boun
 from fast_translate import LiveTranslations
 from native_ocr import NativeEngine
 from steady_overlay import SteadyRows
+from incremental_ocr import IncrementalOCR
 from visual_core import Translator,normalize_lines,render
 
 def run_window(cancel,target,source,destination,ocr,style,publish,status,translator=None):
@@ -30,6 +31,7 @@ def run_window(cancel,target,source,destination,ocr,style,publish,status,transla
                 status("Szybkie OCR • Windows Graphics Capture • Ctrl+Alt+F9: zatrzymaj")
             except Exception as e:fallback(e)
             last_digest=None;active_since=None;last_seq=-1;recheck=False;next_read=0.0
+            incremental=IncrementalOCR(enabled=True)
             with NativeEngine(ocr,capture_cancel) as engine:
                 while not capture_cancel.is_set():
                     if not target_exists(target):raise RuntimeError("Wybrane okno zostało zamknięte.")
@@ -55,14 +57,11 @@ def run_window(cancel,target,source,destination,ocr,style,publish,status,transla
                     try:match_bounds(bounds_candidates(target),image.size)
                     except RuntimeError:
                         capture_cancel.wait(.15);continue
-                    last_seq=seq;recheck=digest!=last_digest;last_digest=digest
-                    data=engine.recognize(image)
+                    last_seq=seq;followup=recheck and digest==last_digest;recheck=digest!=last_digest;last_digest=digest
+                    lines=incremental.recognize(engine,image,force=followup)
                     if capture_cancel.is_set():break
-                    if (int(data["width"]),int(data["height"]))!=image.size:
-                        raise RuntimeError("Silnik OCR zwrócił niezgodny rozmiar obrazu.")
-                    lines=normalize_lines(data["lines"],image.size)
                     recognized.publish((image,lines[:80],max(0,len(lines)-80)))
-                    next_read=time.monotonic()+(.22 if recheck else .10)
+                    next_read=time.monotonic()+(.14 if recheck else .06) if translator and translator.profile=="turbo" and translator.local_batch_request else time.monotonic()+(.22 if recheck else .10)
         except Exception as e:
             if not capture_cancel.is_set():recognized.finish(str(e))
         finally:

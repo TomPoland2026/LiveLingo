@@ -7,6 +7,7 @@ import tempfile
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from PIL import Image,ImageDraw,ImageFont
 from native_ocr import NativeEngine
+from incremental_ocr import IncrementalOCR
 from visual_core import normalize_lines,render,Row,Translator
 from translation_memory import TranslationMemory
 from hover_translate import closest_line,direction_for,AUTO
@@ -45,11 +46,32 @@ with NativeEngine("en") as engine:
     assert any(l["Tag"].startswith("en") for l in langs),langs
     test_image(engine,(1400,300),(80,40),"Open the inventory",48)
     test_image(engine,(5500,700),(3000,200),"Welcome to the city",120)
+    # New OCR region: only a small portion changes, original other line remains.
+    large=Image.new("RGB",(1280,720),"white");draw=ImageDraw.Draw(large)
+    f=ImageFont.truetype(str(fontpath),38)
+    draw.text((50,60),"Open the inventory",fill="black",font=f)
+    draw.text((820,500),"Open the door",fill="black",font=f)
+    incremental=IncrementalOCR()
+    initial=incremental.recognize(engine,large,now=1)
+    updated=large.copy();d=ImageDraw.Draw(updated)
+    d.rectangle((800,480,1279,575),fill="white")
+    d.text((820,500),"Close the door",fill="black",font=f)
+    new=incremental.recognize(engine,updated,now=1.5)
+    print("INCREMENTAL OCR",incremental.last_region,[l.text for l in new],flush=True)
+    assert "open the inventory" in " ".join(l.text for l in new).casefold()
+    assert "close the door" in " ".join(l.text for l in new).casefold()
+    assert incremental.partial_reads==1
     image=engine.pdf_image(Path(__file__).with_name("two_pages.pdf"),2)
     result=engine.recognize(image)
     print("PDF result:",result)
     assert "second page" in " ".join(line["text"] for line in result["lines"]).casefold()
 print("Windows native geometry and PDF passed")
+# UI automation bridge startup and denial of a point far outside the virtual screen.
+# Positive direct-path behavior is tested with a deterministic provider in test_turbo.
+with NativeEngine("auto",timeout=10,script="AccessibleBridge.ps1") as ui:
+    result=ui._request({"action":"point","x":-99999,"y":-99999})
+    assert result.get("text") is None,result
+    print("Accessible text bridge started and safely rejected an offscreen point.",flush=True)
 try:
     result=Translator("en","pl").translate("Good morning",threading.Event())
     print("Online endpoint returned:",result)

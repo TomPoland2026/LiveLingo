@@ -22,7 +22,7 @@ def anchored(row,previous):
     if old and row.translation==old.translation:
         tol=max(2,min(5,(old.line.box[3]-old.line.box[1])//8))
         if max(abs(a-b) for a,b in zip(row.line.box,old.line.box))<=tol:
-            return Row(Line(row.line.text,old.line.box),row.translation)
+            return Row(Line(row.line.text,old.line.box,row.line.lines),row.translation)
     return row
 
 class SteadyRows:

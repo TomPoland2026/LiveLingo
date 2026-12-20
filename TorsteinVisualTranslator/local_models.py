@@ -25,6 +25,8 @@ MODELS = {
     ("en", "pl"): ("translate-en_pl-1_9.argosmodel", "85d865369326b6d8220876fbd7bc552fa5ec8b99e81161fab4a26f78187cedbc"),
     ("pl", "en"): ("translate-pl_en-1_9.argosmodel", "07eda9edbd6ae5121df7c1d7bd847030423269b8c5056f1c222495c4a81e1721"),
 }
+# Named profiles change inference effort, not the model or the user's saved corrections.
+PROFILES = {"turbo": (1, 12), "balanced": (2, 8), "accurate": (4, 6)}
 MAX_ARCHIVE = 180 * 1024 * 1024
 MAX_EXTRACTED = 360 * 1024 * 1024
 REQUIRED = {"model/model.bin", "model/config.json"}
@@ -112,6 +114,9 @@ class LocalModels:
     def __init__(self, root=None):
         self.root = Path(root) if root is not None else default_path().parent / "local_models"
         self.engines = {}
+        self.cuda_failed = False
+        self.backend = "CPU"
+        self._dll_handles = []
         self.lock = threading.RLock()
 
     @staticmethod
@@ -236,7 +241,8 @@ class LocalModels:
                     check_cancel(cancel)
                     dest = self.model_dir(pair)
                     with self.lock:
-                        self.engines.pop(pair, None)
+                        for key in list(self.engines):
+                            if key[0] == pair:self.engines.pop(key, None)
                         if dest.exists():
                             shutil.rmtree(dest)
                         extracted.rename(dest)
@@ -246,61 +252,135 @@ class LocalModels:
             if not result or result.casefold() == probe.casefold():
                 raise RuntimeError("Model nie przeszedł testu tłumaczenia.")
 
-    def _engine(self, pair):
-        if pair not in self.engines:
+    def _cuda_paths(self):
+        # NVIDIA's installed CUDA 12 toolkit; no system PATH changes and no downloads.
+        if sys.platform != "win32" or self._dll_handles:
+            return
+        roots = [os.environ.get("CUDA_PATH", "")]
+        roots.extend(value for key,value in os.environ.items() if key.startswith("CUDA_PATH_V12_"))
+        for base in dict.fromkeys(roots):
+            if base:
+                path = Path(base) / "bin"
+                if path.is_dir():
+                    try:self._dll_handles.append(os.add_dll_directory(str(path)))
+                    except OSError:pass
+
+    def _engine(self, pair, device="cpu"):
+        key = (pair, device)
+        if key not in self.engines:
             if not self.ready(pair, verify=True):
                 raise RuntimeError("Model offline jest niedostępny lub uszkodzony. Zainstaluj go ponownie.")
             import ctranslate2
-            import sentencepiece
             path = self.model_dir(pair)
-            options = {"device": "cpu", "intra_threads": min(4, os.cpu_count() or 2), "inter_threads": 1}
-            compute = "int8" if "int8" in ctranslate2.get_supported_compute_types("cpu") else "float32"
+            if device == "cuda":
+                self._cuda_paths()
+                if ctranslate2.get_cuda_device_count() < 1:
+                    raise RuntimeError("Brak dostępnej karty CUDA.")
+            supported = ctranslate2.get_supported_compute_types(device)
+            if device == "cpu":
+                compute = "int8" if "int8" in supported else "float32"
+            else:
+                compute = next((v for v in ("int8_float16","float16","int8_float32","float32") if v in supported), "default")
+            options = {"device":device,"intra_threads":min(4,os.cpu_count() or 2),"inter_threads":1}
             engine = ctranslate2.Translator(str(path / "model"), compute_type=compute, **options)
             if (path / "sentencepiece.model").is_file():
                 tokenizer = SentencePieceTokenizer(path / "sentencepiece.model")
             else:
                 tokenizer = BPETokenizer(path / "bpe.model", *pair)
-            self.engines[pair] = (engine, tokenizer)
-        return self.engines[pair]
+            self.engines[key] = (engine, tokenizer)
+        return self.engines[key]
 
-    def translate(self, source, target, text, cancel):
-        check_cancel(cancel)
-        if source == "auto" and target in ("en", "pl"):
-            from hover_translate import language_evidence
-            polish, english = language_evidence(text)
-            if (target == "pl" and polish > english) or (target == "en" and english > polish):
-                return text
-            # Weak/ambiguous evidence defaults to the other selected language.
-            source = "en" if target == "pl" else "pl"
-        if source == target or not any(c.isalpha() for c in text):
-            return text
-        pair = (source, target)
-        if pair not in MODELS:
-            raise RuntimeError("Lokalny model obsługuje wyłącznie angielski i polski.")
+    def _device(self, requested):
+        return "cuda" if requested == "auto" and not self.cuda_failed else "cpu"
+
+    def _disable_cuda(self):
+        self.cuda_failed = True
+        self.backend = "CPU • CUDA niedostępna"
+        for key in list(self.engines):
+            if key[1] == "cuda":self.engines.pop(key, None)
+
+    def warm(self, source, target, cancel, device="cpu"):
+        if source == "auto":source = "en" if target=="pl" else "pl"
+        pair=(source,target)
+        if pair not in MODELS:return
         with self.lock:
             check_cancel(cancel)
-            engine, tokenizer = self._engine(pair)
-        # Short OCR lines normally fit in one batch. Split longer text by words before encoding.
-        parts = []
-        remaining = text.strip()
+            selected=self._device(device)
+            try:self._engine(pair,selected)
+            except Exception:
+                if selected != "cuda":raise
+                self._disable_cuda()
+                self._engine(pair,"cpu")
+
+    @staticmethod
+    def _source(source,target,text):
+        if source == "auto" and target in ("en","pl"):
+            from hover_translate import language_evidence
+            polish,english=language_evidence(text)
+            if (target=="pl" and polish>english) or (target=="en" and english>polish):return target
+            return "en" if target=="pl" else "pl"
+        return source
+
+    @staticmethod
+    def _parts(text):
+        remaining=text.strip()
         while remaining:
+            end=min(len(remaining),400)
+            if end<len(remaining):
+                cut=remaining.rfind(" ",0,end)
+                if cut>40:end=cut
+            yield remaining[:end]
+            remaining=remaining[end:].lstrip()
+
+    def _infer(self, pair, entries, cancel, profile, device):
+        engine,tokenizer=self._engine(pair,device)
+        beam,batch_size=PROFILES[profile]
+        jobs=[]
+        for index,text in entries:
             check_cancel(cancel)
-            end = min(len(remaining), 400)
-            if end < len(remaining):
-                cut = remaining.rfind(" ", 0, end)
-                if cut > 40:
-                    end = cut
-            part = remaining[:end]
-            remaining = remaining[end:].lstrip()
-            with self.lock:
-                tokens = tokenizer.encode(part)
-            for start in range(0, len(tokens), 160):
-                check_cancel(cancel)
-                # One native inference per direction at a time; don't spawn extra CPU pools.
-                with self.lock:
-                    check_cancel(cancel)
-                    result = engine.translate_batch([tokens[start:start+160]], beam_size=2, replace_unknowns=True,
-                                                    max_input_length=180, max_decoding_length=320)[0].hypotheses[0]
-                    parts.append(tokenizer.decode(result))
+            for part in self._parts(text):
+                tokens=tokenizer.encode(part)
+                for start in range(0,len(tokens),160):
+                    jobs.append((index,tokens[start:start+160]))
+        outputs={i:[] for i,_ in entries}
+        for start in range(0,len(jobs),batch_size):
+            check_cancel(cancel)
+            chunk=jobs[start:start+batch_size]
+            results=engine.translate_batch([tokens for _,tokens in chunk],beam_size=beam,replace_unknowns=True,
+                                           max_input_length=180,max_decoding_length=320,max_batch_size=batch_size)
+            if len(results)!=len(chunk):raise RuntimeError("Niekompletna odpowiedź modelu.")
+            for (index,_),result in zip(chunk,results):
+                outputs[index].append(tokenizer.decode(result.hypotheses[0]))
+        self.backend = ("GPU • CUDA" if device=="cuda" else "CPU • lokalnie") + (" • tryb awaryjny" if self.cuda_failed and device=="cpu" else "")
+        return {i:" ".join(parts).strip() for i,parts in outputs.items()}
+
+    def translate_many(self, source, target, texts, cancel, *, profile="balanced", device="cpu"):
+        """Execute small batches on CPU/GPU, never access the network."""
         check_cancel(cancel)
-        return " ".join(parts).strip()
+        if profile not in PROFILES:raise ValueError("Nieznany profil.")
+        texts=list(texts)
+        results=[""]*len(texts);groups={}
+        for i,text in enumerate(texts):
+            actual=self._source(source,target,text)
+            if actual==target or not any(c.isalpha() for c in text):
+                results[i]=text;continue
+            pair=(actual,target)
+            if pair not in MODELS:raise RuntimeError("Lokalny model obsługuje wyłącznie angielski i polski.")
+            groups.setdefault(pair,[]).append((i,text))
+        with self.lock:
+            check_cancel(cancel)
+            for pair,entries in groups.items():
+                selected=self._device(device)
+                try:translated=self._infer(pair,entries,cancel,profile,selected)
+                except InterruptedError:raise
+                except Exception:
+                    if selected!="cuda":raise
+                    # CUDA libraries may be absent, or a game may use all GPU memory.
+                    self._disable_cuda()
+                    translated=self._infer(pair,entries,cancel,profile,"cpu")
+                for i,text in translated.items():results[i]=text
+        check_cancel(cancel)
+        return results
+
+    def translate(self, source, target, text, cancel, *, profile="balanced", device="cpu"):
+        return self.translate_many(source,target,[text],cancel,profile=profile,device=device)[0]

@@ -192,8 +192,9 @@ Export-ModuleMember -Function Get-TorsteinLanguages,Invoke-TorsteinImage,Invoke-
 
 # Spatial OCR used by Visual Translator, separate from LiveLingo.
 function Invoke-TorsteinLayout {
-    param([Parameter(Mandatory=$true)][string]$Path,[string]$Language='auto')
-    $engine=Get-TorsteinEngine $Language
+    param([Parameter(Mandatory=$true)][string]$Path,[string]$Language='auto',[object]$CachedEngine=$null)
+    $engine=$CachedEngine
+    if($null -eq $engine){$engine=Get-TorsteinEngine $Language}
     $file=Wait-TorsteinWinRT ([Windows.Storage.StorageFile]::GetFileFromPathAsync([IO.Path]::GetFullPath($Path))) ([Windows.Storage.StorageFile])
     $stream=Wait-TorsteinWinRT ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
     try {
@@ -268,4 +269,4 @@ function Export-TorsteinCameraPhoto {
         Copy-TorsteinStreamToFile $stream $Output
     }finally{$stream.Dispose();$camera.Dispose()}
 }
-Export-ModuleMember -Function Invoke-TorsteinLayout,Export-TorsteinPdfPage,Export-TorsteinCameraPhoto
+Export-ModuleMember -Function Invoke-TorsteinLayout,Export-TorsteinPdfPage,Export-TorsteinCameraPhoto,Get-TorsteinEngine
