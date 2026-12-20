@@ -1,4 +1,4 @@
-# Torstein Visual Translator 2.0 Turbo AI — Windows (wersja testowa)
+# Torstein Visual Translator 2.1 Cichy odczyt — Windows (wersja testowa)
 
 Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyciu lokalnego Torstein OCR (Windows.Media.Ocr), tłumaczy go i umieszcza w obszarach wykrytych przez OCR.
 
@@ -8,6 +8,15 @@ Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyci
 2. Uruchom `START.bat`. Windows 10/11 x64. Jeśli nie masz Python 3.12 x64 z Tkinter, launcher zaproponuje instalację oficjalnego, podpisanego instalatora do profilu użytkownika. Pillow, Windows Capture i wymagane biblioteki (około 52 MB dodatkowego pobrania) są instalowane automatycznie z PyPI z weryfikacją skrótów. Nie wymaga instalacji Tesseracta ani uprawnień administratora.
 3. Domyślnie angielski → polski. Wybierz inny język, jeśli potrzebujesz. Program sam sprawdzi dostępność OCR przed tłumaczeniem. Gdy zabraknie modelu, wybierz **Tak** i potwierdź zgodę administratora w Windows (UAC). Instalator pobierze wyłącznie wymagane oficjalne składniki Basic i OCR przez Windows Update, bez zmieniania języka wyświetlania. W razie potrzeby program poprosi o restart. Przycisk **Języki OCR Windows** wyświetla teraz stan zainstalowanych modeli i umożliwia instalację wybranego. Polski OCR nie jest potrzebny, jeśli jedynie tłumaczysz na polski.
 4. Jeśli korzystasz z trybu online, przy pierwszym tłumaczeniu aplikacja pyta o zgodę na wysłanie odczytanych napisów do usługi Google Translate. OCR działa lokalnie; nie wysyła zdjęć ani zrzutów ekranu. Nie wpisuj danych poufnych w tłumaczonych obszarach.
+
+## Nowość 2.1 – Cichy odczyt, tryb eksperymentalny
+
+Zaznacz **Cichy odczyt (tekst + OCR)** obok przycisku **Szybkie tłumaczenie okna**, wybierz języki (np. EN → PL), a następnie wybierz okno programu. Zalecane: **Tylko offline**, profil **Turbo**, skan co **0,1 s**. Opcja jest domyślnie wyłączona, aby wcześniejszy sposób działania pozostał dostępny.
+
+- Odczytujemy widoczne etykiety tekstowe Windows UI Automation bezpośrednio do napisów w pamięci, bez mikrofonu, syntezy mowy, odtwarzania dźwięku i zamiany mowy z powrotem na tekst.
+- Odczyt tekstu, OCR i tłumaczenie działają niezależnie. Bezpośrednie napisy można wysłać do tłumacza, zanim zakończy się OCR; mechanizm nie tworzy kolejki starych klatek. Tekst dostępny tylko jako piksele nadal odczytuje OCR. Wyniki są łączone według położenia; bezpośredni zapis nie podlega zgadywaniu pisowni OCR.
+- Czytane jest tylko wybrane aktywne okno, z ograniczeniem liczby i wielkości etykiet. Nie pobieramy wartości pól edycji ani haseł, schowka lub ukrytej treści dokumentu. Jeśli mechanizm jest niedostępny, działa dotychczasowy OCR. Istniejące zasady pamięci i zgody na tłumaczenie online pozostają bez zmian.
+- Prędkość zależy od aplikacji. Zwykłe okna z dostępnością tekstową mogą przyspieszyć; tekst renderowany przez grę, wideo lub grafikę nadal zależy od OCR. Nie gwarantujemy opóźnienia 100 ms dla całego tłumaczenia; w niektórych aplikacjach UI Automation może nie dać korzyści. Tryb można wyłączyć jednym kliknięciem.
 
 ## Nowość 2.0 – lokalne słowniki OCR i skanowanie 0,1 s
 

@@ -24,6 +24,7 @@ class Line:
     text:str
     box:tuple[int,int,int,int]
     lines:int=1
+    direct:bool=False  # exact accessibility text, not an OCR spelling guess
 @dataclass(frozen=True)
 class Row:
     line:Line
@@ -283,7 +284,7 @@ class Translator:
         lines=list(lines)
         if self.ocr_corrector:
             known=self.cached_many([line.text for line in lines])
-            lines=[Line(self.ocr_corrector(line.text),line.box,line.lines) if line.text.strip() not in known else line for line in lines]
+            lines=[Line(self.ocr_corrector(line.text),line.box,line.lines) if not line.direct and line.text.strip() not in known else line for line in lines]
         if self.local_batch_request and self.profile=="accurate":
             return context_lines(lines,self.cached_many([line.text for line in lines]))
         return list(lines)

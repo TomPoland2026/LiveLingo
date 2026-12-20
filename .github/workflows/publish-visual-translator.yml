@@ -1,7 +1,7 @@
 name: Torstein Visual Translator - Windows preview
 on:
   push:
-    branches: [torstein-visual-translator-preview-2.0]
+    branches: [torstein-visual-translator-preview-2.1]
   workflow_dispatch:
 permissions:
   contents: read
@@ -41,6 +41,10 @@ jobs:
       - name: Real Windows OCR layout and PDF
         working-directory: TorsteinVisualTranslator
         run: python tests/native_integration.py
+      - name: Real silent UI Automation bridge
+        timeout-minutes: 2
+        working-directory: TorsteinVisualTranslator
+        run: python tests/silent_native_integration.py
       - name: Windows OCR installer (simulated DISM)
         working-directory: TorsteinVisualTranslator
         run: python tests/installer_integration.py
@@ -61,8 +65,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p downloads
-          zip -q -r downloads/Torstein_Visual_Translator_2.0_Windows.zip TorsteinVisualTranslator -x '*/__pycache__/*' '*.pyc' '*.sqlite*' '*/local_models/*'
+          zip -q -r downloads/Torstein_Visual_Translator_2.1_Windows.zip TorsteinVisualTranslator -x '*/__pycache__/*' '*.pyc' '*.sqlite*' '*/local_models/*'
           cd downloads
-          unzip -tq Torstein_Visual_Translator_2.0_Windows.zip
-          sha256sum Torstein_Visual_Translator_2.0_Windows.zip > SHA256SUMS-Visual-Translator.txt
-          gh release create torstein-visual-translator-v2.0-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "Torstein Visual Translator 2.0 Turbo AI — Windows (preview)" --notes "Lokalne słowniki OCR EN i PL (2 × 50 tys. wpisów źródłowych), ostrożna korekta błędów odczytu, własne poprawki, domyślny docelowy interwał skanowania 100 ms. Zachowano tryby Turbo AI, lokalne modele, nakładki i pamięć. 100 ms nie oznacza gwarantowanego czasu tłumaczenia. LiveLingo i wcześniejsze wydania pozostają bez zmian." Torstein_Visual_Translator_2.0_Windows.zip SHA256SUMS-Visual-Translator.txt
+          unzip -tq Torstein_Visual_Translator_2.1_Windows.zip
+          sha256sum Torstein_Visual_Translator_2.1_Windows.zip > SHA256SUMS-Visual-Translator.txt
+          gh release create torstein-visual-translator-v2.1-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "Torstein Visual Translator 2.1 Cichy odczyt — Windows (preview)" --notes "Eksperymentalny i opcjonalny Cichy odczyt: widoczny tekst wybranego okna Windows jest odczytywany bezpośrednio przez UI Automation, równolegle z OCR. Bez mikrofonu i mowy. Szybszy odczyt jest możliwy tylko w aplikacjach udostępniających tekst. Zachowano lokalne słowniki, modele EN-PL, nakładki, pamięć i wszystkie wcześniejsze tryby. Starsze wydania pozostają bez zmian." Torstein_Visual_Translator_2.1_Windows.zip SHA256SUMS-Visual-Translator.txt

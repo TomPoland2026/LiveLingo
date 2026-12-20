@@ -86,7 +86,7 @@ class Preview(ttk.Frame):
 
 class App:
     def __init__(self,root,memory_path=None):
-        self.root=root;self.root.title("Torstein Visual Translator 2.0 Turbo AI");self.root.geometry("1180x865");self.root.minsize(890,660)
+        self.root=root;self.root.title("Torstein Visual Translator 2.1 Cichy odczyt");self.root.geometry("1180x865");self.root.minsize(890,660)
         self.root.configure(bg=BG);self.root.protocol("WM_DELETE_WINDOW",self.close)
         self.events=queue.Queue();self.job=None;self.thread=None;self.live=False;self.region=None;self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None;self.overlay_item=None;self.overlay_digest=None;self.capture_stable=False;self.overlay_hwnd=None;self.pin_requests=None;self.hotkeys=None;self.fast_target=None;self.fast_rect=None;self.fast_visible=False
         self.original=None;self.result=None;self.source_name="obraz";self.input_path=None;self.consent=False;self.installing=False;self.closing=False;self.selection=None;self.controls=[];self.pending_auto=False;self.load_serial=0
@@ -107,6 +107,7 @@ class App:
         self.profile=tk.StringVar(value="Turbo" if pref("profile_turbo",False) else "Dokładny AI" if pref("profile_accurate",False) else "Zrównoważony")
         self.device=tk.StringVar(value="Auto NVIDIA / CPU" if pref("device_auto",True) else "CPU (gry)")
         self.direct_text=tk.BooleanVar(value=pref("direct_text",True))
+        self.silent_read=tk.BooleanVar(value=pref("silent_read",False))
         self.dictionary_enabled=tk.BooleanVar(value=pref("dictionary_enabled",True))
         self.ocr_dictionary=OCRDictionary(custom_path=Path(memory_path).parent/"ocr_dictionary.json" if memory_path else None)
         self.dictionary_dialog=None
@@ -187,7 +188,9 @@ class App:
         ttk.Label(mode_tools,text="Ctrl+Alt+F8: odśwież  •  Ctrl+Alt+F9: zatrzymaj",style="Muted.TLabel").pack(side="left",padx=(4,0))
         fast_tools=ttk.Frame(outer);fast_tools.pack(fill="x",pady=(0,8))
         self.fast_button=button(fast_tools,"⚡ Szybkie tłumaczenie okna",self.choose_fast_window,True)
-        ttk.Label(fast_tools,text="Ciągły OCR bez ukrywania nakładki • wybierz okno programu lub gry",style="Muted.TLabel").pack(side="left",padx=(4,0))
+        silent=ttk.Checkbutton(fast_tools,text="Cichy odczyt (tekst + OCR)",variable=self.silent_read,command=self.save_preferences)
+        silent.pack(side="left",padx=(4,10));self.controls.append((silent,"normal"))
+        ttk.Label(fast_tools,text="Wybierz okno programu lub gry",style="Muted.TLabel").pack(side="left")
         hover_tools=ttk.Frame(outer);hover_tools.pack(fill="x",pady=(0,6))
         self.hover_button=button(hover_tools,"Tłumacz pod kursorem",self.start_hover,True)
         self.hover_direction=tk.StringVar(value=HOVER_AUTO)
@@ -292,6 +295,7 @@ class App:
             self.memory.set_preference("profile_accurate",self.profile.get()=="Dokładny AI")
             self.memory.set_preference("device_auto",self.model_device()=="auto")
             self.memory.set_preference("direct_text",self.direct_text.get())
+            self.memory.set_preference("silent_read",self.silent_read.get())
             self.memory.set_preference("dictionary_enabled",self.dictionary_enabled.get())
             for index,value in enumerate(REFRESH_OPTIONS):
                 self.memory.set_preference("refresh_"+str(index),self.interval.get()==value)
@@ -795,7 +799,7 @@ class App:
             messagebox.showwarning("Szybkie tłumaczenie","Wybrane okno już nie istnieje.",parent=self.root);return
         if checked_tag is None:self.check_language(lambda tag:self.start_fast_window(target,tag));return
         if not self.allow():return
-        source,destination,_,style=self.settings();translator=self.new_translator(source,destination,ocr_hint=checked_tag);period=refresh_period(self.interval.get())
+        source,destination,_,style=self.settings();translator=self.new_translator(source,destination,ocr_hint=checked_tag);period=refresh_period(self.interval.get());silent=self.silent_read.get()
         try:
             self.region=bounds_candidates(target)[0]
             self.make_overlay();self.overlay.withdraw()
@@ -808,8 +812,8 @@ class App:
         def run(token):
             run_window(token,target,source,destination,checked_tag,style,
                        lambda img,result,pending:self.post(self.fast_result,token,target,img,result,pending),
-                       lambda message:self.post(self.fast_status,token,message),translator=translator,period=period)
-        self.launch_job(run,f"Szybkie tłumaczenie okna: cel {period:.1f} s • uruchamiam przechwytywanie…")
+                       lambda message:self.post(self.fast_status,token,message),translator=translator,period=period,silent=silent)
+        self.launch_job(run,f"{'Cichy odczyt + OCR' if silent else 'Szybkie tłumaczenie okna'}: cel {period:.1f} s • uruchamiam przechwytywanie…")
         self.hotkeys=OverlayHotkeys(lambda action:self.post(self.pin_hotkey,action));self.hotkeys.start()
         self.root.after(120,lambda:activate(target) if self.fast_target==target else None)
         self.root.after(150,self.watch_fast_window,self.job,target)
@@ -850,7 +854,8 @@ class App:
         self.move_fast_overlay(rect)
         self.overlay_result(token,img,result,pending)
         self.fast_visibility(self.root.state()=="iconic" and target_active(target))
-        self.msg((f"OFFLINE • {self.models.backend} • " if self.offline_mode.get() else "")+"Szybkie OCR • "+("tłumaczę nowe wiersze…" if pending else f"{len(result.rows)} wierszy • {sum(bool(r.error) for r in result.rows)} bez tłumaczenia • Ctrl+Alt+F9: zatrzymaj"))
+        mode=(f"Cichy odczyt • {sum(r.line.direct for r in result.rows)} bezpośrednio • OCR • " if self.silent_read.get() else "Szybkie OCR • ")
+        self.msg((f"OFFLINE • {self.models.backend} • " if self.offline_mode.get() else "")+mode+("tłumaczę nowe wiersze…" if pending else f"{len(result.rows)} wierszy • {sum(bool(r.error) for r in result.rows)} bez tłumaczenia • Ctrl+Alt+F9: zatrzymaj"))
     def publish_pin(self,token,img,result):
         if self.job is not token or token.is_set() or self.pin_requests is None:return
         if result.overlay.getchannel("A").getbbox() is None:
@@ -946,6 +951,9 @@ def main():
         assert app.hover_direction.get()==HOVER_AUTO
         assert app.save_memory.get() and not app.offline_mode.get()
         assert app.dictionary_enabled.get() and app.interval.get()=="0,1 s"
+        assert not app.silent_read.get()
+        app.silent_read.set(True);app.save_preferences();assert app.memory.preference("silent_read",False)
+        app.silent_read.set(False);app.save_preferences()
         assert app.ocr_dictionary.stats()["en"]>45000 and app.ocr_dictionary.stats()["pl"]>48000
         app.open_dictionary();root.update()
         dialog=app.dictionary_dialog
