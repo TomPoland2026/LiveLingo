@@ -2,13 +2,14 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor,as_completed
 import json
 import math
 import os
 from pathlib import Path
 import statistics
 import threading
+import time
 import urllib.parse
 import urllib.request
 from PIL import Image,ImageDraw,ImageFont,ImageOps
@@ -156,15 +157,35 @@ class Translator:
             self.cache[key]=result
             if len(self.cache)>1500:self.cache.popitem(last=False)
         return result
-    def rows(self,lines,cancel,limit=120):
-        unique=list(dict.fromkeys(l.text for l in lines[:limit]));values={}
+    def rows(self,lines,cancel,limit=120,on_progress=None):
+        """Return rows in OCR order, optionally reporting finished lines while others translate."""
+        selected=list(lines[:limit]);skipped=max(0,len(lines)-limit)
+        unique=list(dict.fromkeys(l.text for l in selected));values={}
+        def snapshot():
+            return [Row(l,*values[l.text]) for l in selected if l.text in values]
         def one(text):
             try:return self.translate(text,cancel),""
             except Exception as e:return "",str(e)
-        if unique:
-            with ThreadPoolExecutor(max_workers=4) as executor:
-                futures={text:executor.submit(one,text) for text in unique}
-                for text,f in futures.items():
-                    values[text]=f.result()
         if cancel.is_set():raise InterruptedError("Anulowano.")
-        return [Row(l,*values[l.text]) for l in lines[:limit]],max(0,len(lines)-limit)
+        # Publish known text and discard stale overlay boxes before waiting on a new request.
+        with self.lock:
+            for key in unique:
+                if key.strip() in self.cache:
+                    val=self.cache.pop(key.strip());self.cache[key.strip()]=val
+                    values[key]=(val,"")
+        pending=[text for text in unique if text not in values]
+        if pending:
+            if on_progress and not cancel.is_set():on_progress(snapshot(),skipped)
+            last_progress=0.0
+            with ThreadPoolExecutor(max_workers=4) as executor:
+                futures={executor.submit(one,text):text for text in pending}
+                for future in as_completed(futures):
+                    if cancel.is_set():
+                        for f in futures:f.cancel()
+                        break
+                    values[futures[future]]=future.result()
+                    now=time.monotonic()
+                    if on_progress and len(values)<len(unique) and now-last_progress>=.15:
+                        on_progress(snapshot(),skipped);last_progress=now
+        if cancel.is_set():raise InterruptedError("Anulowano.")
+        return snapshot(),skipped

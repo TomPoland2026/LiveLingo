@@ -68,11 +68,11 @@ class Preview(ttk.Frame):
 
 class App:
     def __init__(self,root):
-        self.root=root;self.root.title("Torstein Visual Translator 1.1");self.root.geometry("1180x790");self.root.minsize(890,660)
+        self.root=root;self.root.title("Torstein Visual Translator 1.2");self.root.geometry("1180x790");self.root.minsize(890,660)
         self.root.configure(bg=BG);self.root.protocol("WM_DELETE_WINDOW",self.close)
         self.events=queue.Queue();self.job=None;self.thread=None;self.live=False;self.region=None;self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None
-        self.original=None;self.result=None;self.source_name="obraz";self.input_path=None;self.consent=False;self.installing=False;self.closing=False;self.selection=None;self.controls=[]
-        self.build();self.root.after(25,self.dispatch)
+        self.original=None;self.result=None;self.source_name="obraz";self.input_path=None;self.consent=False;self.installing=False;self.closing=False;self.selection=None;self.controls=[];self.pending_auto=False;self.load_serial=0
+        self.build();self.root.after(25,self.dispatch);self.root.bind("<Map>",self.on_map,add="+")
     def build(self):
         st=ttk.Style(self.root);st.theme_use("clam")
         st.configure(".",background=BG,foreground=FG,font=("Segoe UI",10));st.configure("TFrame",background=BG)
@@ -121,11 +121,17 @@ class App:
         button(live_tools,"▶ Nakładka na żywo",self.start_live,True)
         self.stop_button=button(live_tools,"■ Zatrzymaj",self.stop,False,False)
         ttk.Label(live_tools,text="Skan co",style="Muted.TLabel").pack(side="left",padx=(5,3))
-        self.interval=tk.StringVar(value="1,5 s");i=ttk.Combobox(live_tools,textvariable=self.interval,values=["0,8 s","1,5 s","2,5 s","4 s"],width=7,state="readonly");i.pack(side="left",padx=(0,8));self.controls.append((i,"readonly"))
+        self.interval=tk.StringVar(value="0,8 s");i=ttk.Combobox(live_tools,textvariable=self.interval,values=["0,4 s","0,8 s","1,5 s","2,5 s","4 s"],width=7,state="readonly");i.pack(side="left",padx=(0,8));self.controls.append((i,"readonly"))
         ttk.Label(live_tools,text="Krycie",style="Muted.TLabel").pack(side="left")
         self.opacity=tk.DoubleVar(value=100);ttk.Scale(live_tools,from_=35,to=100,variable=self.opacity,command=self.change_opacity,length=100).pack(side="left",padx=(5,3))
         self.opacity_label=ttk.Label(live_tools,text="100%",style="Muted.TLabel");self.opacity_label.pack(side="left")
         ttk.Button(live_tools,text="Języki OCR Windows",command=self.language_help).pack(side="right")
+        automatic=ttk.Frame(outer);automatic.pack(fill="x",pady=(0,8))
+        self.auto_images=tk.BooleanVar(value=True);self.auto_screen=tk.BooleanVar(value=True)
+        for label,var in [("Automatycznie tłumacz wczytany obraz",self.auto_images),("Automatyczna nakładka po zaznaczeniu ekranu",self.auto_screen)]:
+            check=ttk.Checkbutton(automatic,text=label,variable=var)
+            check.pack(side="left",padx=(0,16));self.controls.append((check,"normal"))
+        button(automatic,"Cały ekran na żywo",self.start_full_screen,True)
         previews=ttk.Panedwindow(outer,orient="horizontal");previews.pack(fill="both",expand=True)
         self.left=Preview(previews,"ORYGINAŁ");self.right=Preview(previews,"TŁUMACZENIE W OBRAZIE")
         previews.add(self.left,weight=1);previews.add(self.right,weight=1)
@@ -209,8 +215,23 @@ class App:
                     except OSError:pass
         self.launch_job(run,"Instalacja OCR przez Windows Update. Może potrwać kilka minut…",installed)
         self.stop_button.configure(state="disabled")
-    def loaded(self,img,name,path=None):
-        self.original=img;self.result=None;self.source_name=name;self.input_path=Path(path).resolve() if path else None;self.left.set(img);self.right.set(None);self.msg(f"Wczytano: {name} • {img.width} × {img.height} px. Kliknij Tłumacz obraz.")
+    def loaded(self,img,name,path=None,auto=True):
+        self.load_serial+=1
+        self.original=img;self.result=None;self.source_name=name;self.input_path=Path(path).resolve() if path else None;self.left.set(img);self.right.set(None)
+        automatic=auto and self.auto_images.get()
+        self.msg(f"Wczytano: {name} • {img.width} × {img.height} px. "+("Tłumaczę automatycznie…" if automatic else "Kliknij Tłumacz obraz."))
+        if automatic:
+            if self.job:self.pending_auto=True
+            else:self.root.after_idle(self.auto_loaded,self.load_serial)
+    def auto_loaded(self,serial):
+        if not self.closing and not self.job and self.auto_images.get() and serial==self.load_serial and self.original is not None:
+            self.translate_image()
+    def after_selection(self,callback=None):
+        if callback:self.root.after(100,callback)
+        elif self.auto_screen.get():self.root.after(100,self.start_live)
+    def on_map(self,event):
+        if event.widget is self.root and self.live and self.result:
+            self.left.set(self.original);self.right.set(self.result.image)
     def open_image(self):
         if self.job:return
         p=filedialog.askopenfilename(parent=self.root,filetypes=[("Obrazy","*.png *.jpg *.jpeg *.bmp *.webp *.tiff *.tif"),("Wszystkie","*.*")])
@@ -236,12 +257,16 @@ class App:
     def finished(self,token,error,on_success=None):
         if self.job is not token:return
         was_live=self.live;self.live=False
+        pending=self.pending_auto;self.pending_auto=False
         self.drop_overlay();self.job=None;self.installing=False;self.set_busy(False)
         if was_live or self.root.state()=="iconic":self.root.deiconify()
         if token.is_set():self.msg("Zatrzymano.")
         elif error:self.msg(error);messagebox.showwarning("Torstein Visual Translator",error,parent=self.root)
         elif was_live:self.msg("Sesja ekranu zakończona.")
         elif on_success:on_success()
+        elif pending:self.root.after_idle(self.auto_loaded,self.load_serial)
+        if was_live and self.result:
+            self.left.set(self.original);self.right.set(self.result.image)
     def open_pdf(self):
         if self.job:return
         p=filedialog.askopenfilename(parent=self.root,filetypes=[("PDF","*.pdf")])
@@ -282,18 +307,20 @@ class App:
                         a,b=sorted((start[0],e.x));d,f=sorted((start[1],e.y))
                         if b-a>20 and f-d>12:
                             self.region=(round(a*img.width/sw),round(d*img.height/sh),round(b*img.width/sw),round(f*img.height/sh))
-                            x,y,r,b=self.region;self.region_label.configure(text=f"Obszar: {r-x} × {b-y} px");self.loaded(img.crop(self.region),"ekran");chosen=True
+                            x,y,r,b=self.region;self.region_label.configure(text=f"Obszar: {r-x} × {b-y} px");self.loaded(img.crop(self.region),"ekran",auto=False);chosen=True
                     w.destroy();self.selection=None;self.root.deiconify();self.root.lift()
-                    if chosen and callback:self.root.after(100,callback)
+                    if chosen:self.after_selection(callback)
                 c.bind("<ButtonPress-1>",down);c.bind("<B1-Motion>",move);c.bind("<ButtonRelease-1>",finish);w.bind("<Escape>",lambda e:finish());w.focus_force()
             except Exception as e:self.selection=None;self.root.deiconify();messagebox.showerror("Ekran",str(e),parent=self.root)
         self.root.after(250,choose)
-    def process(self,engine,translator,img,token,style,limit):
+    def process(self,engine,translator,img,token,style,limit,on_progress=None):
         data=engine.recognize(img)
         if (int(data["width"]),int(data["height"]))!=img.size:raise RuntimeError("Silnik OCR zwrócił niezgodny rozmiar obrazu.")
         lines=normalize_lines(data["lines"],img.size)
         if token.is_set():raise InterruptedError("Anulowano.")
-        rows,skipped=translator.rows(lines,token,limit)
+        def partial(rows,skipped):
+            if on_progress and not token.is_set():on_progress(render(img,rows,style,skipped))
+        rows,skipped=translator.rows(lines,token,limit,partial if on_progress else None)
         return render(img,rows,style,skipped)
     def translate_image(self,checked_tag=None):
         if self.job:return
@@ -303,15 +330,16 @@ class App:
         source,target,ocr,style=self.settings();ocr=checked_tag;img=self.original.copy()
         def run(token):
             with NativeEngine(ocr,token) as engine:
-                result=self.process(engine,Translator(source,target),img,token,style,120)
+                result=self.process(engine,Translator(source,target),img,token,style,120,lambda r:self.post(self.show_result,token,img,r,True))
             if not token.is_set():self.post(self.show_result,token,img,result)
         self.launch_job(run,"Rozpoznaję tekst i tłumaczę wiersze…")
-    def show_result(self,token,img,result):
+    def show_result(self,token,img,result,partial=False):
         if self.job is not token or token.is_set():return
-        self.original=img;self.result=result;self.left.set(img);self.right.set(result.image)
+        self.original=img;self.result=result
+        if not self.live or self.root.state()!="iconic":self.left.set(img);self.right.set(result.image)
         errs=sum(bool(row.error) for row in result.rows)
         translated=sum(not row.error and row.translation!=row.line.text for row in result.rows)
-        self.msg(f"OCR: {len(result.rows)} wierszy • przetłumaczono {translated}"+(f" • błędy: {errs} (oryginał zachowany)" if errs else "")+(f" • pominięto {result.skipped} – wybierz mniejszy obszar" if result.skipped else ""))
+        self.msg(("Tłumaczenie w toku • " if partial else "")+f"OCR: {len(result.rows)} wierszy • przetłumaczono {translated}"+(f" • błędy: {errs} (oryginał zachowany)" if errs else "")+(f" • pominięto {result.skipped} – wybierz mniejszy obszar" if result.skipped else ""))
     def change_opacity(self,*args):
         value=int(self.opacity.get());self.opacity_label.configure(text=f"{value}%")
         if self.overlay:
@@ -328,13 +356,13 @@ class App:
             try:self.overlay.destroy()
             except tk.TclError:pass
         self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None
-    def overlay_result(self,token,img,result):
+    def overlay_result(self,token,img,result,partial=False):
         if self.job is not token or token.is_set() or not self.overlay:return
         # Magenta color key: all pixels outside recognized text remain genuinely transparent.
         keyed=Image.new("RGBA",img.size,(255,0,255,255));keyed.alpha_composite(result.overlay)
         self.overlay_photo=ImageTk.PhotoImage(keyed.convert("RGB"))
         self.overlay_canvas.delete("all");self.overlay_canvas.create_image(0,0,image=self.overlay_photo,anchor="nw")
-        self.show_result(token,img,result)
+        self.show_result(token,img,result,partial)
     def capture(self,token,region):
         event=threading.Event();box={}
         def begin():
@@ -359,6 +387,14 @@ class App:
             if token.is_set():return None
         if "error" in box:raise box["error"]
         return box.get("image")
+    def start_full_screen(self):
+        if self.job or self.selection:return
+        try:
+            # Grab dimensions in physical pixels, just as for selection.
+            w,h=ImageGrab.grab().size
+            self.region=(0,0,w,h);self.region_label.configure(text=f"Obszar: cały ekran {w} × {h}")
+            self.start_live()
+        except Exception as e:messagebox.showerror("Ekran",str(e),parent=self.root)
     def start_live(self,checked_tag=None):
         if self.job:return
         if self.region is None:self.select_area(self.start_live);return
@@ -378,7 +414,7 @@ class App:
                     digest=hashlib.blake2b(img.tobytes(),digest_size=12).digest()
                     if digest==last and (not last_error or started<retry_at):
                         token.wait(period);continue
-                    result=self.process(engine,translator,img,token,style,40)
+                    result=self.process(engine,translator,img,token,style,40,lambda r:self.post(self.overlay_result,token,img,r,True))
                     last=digest;last_error=any(row.error for row in result.rows);retry_at=time.monotonic()+8
                     self.post(self.overlay_result,token,img,result)
                     token.wait(max(.15,period-(time.monotonic()-started)))
@@ -427,8 +463,25 @@ def main():
     if "--smoke-ui" in sys.argv:
         img=Image.new("RGB",(640,300),"#21364a")
         result=render(img,[Row(Line("Welcome",(60,65,390,110)),"Witaj")])
-        app.loaded(img,"demo");app.result=result;app.right.set(result.image);root.update_idletasks();root.update()
+        app.loaded(img,"demo",auto=False);app.result=result;app.right.set(result.image);root.update_idletasks();root.update()
         assert app.left.image.size==app.right.image.size
+        # The default automations are enabled, but can independently be turned off.
+        assert app.auto_images.get() and app.auto_screen.get()
+        image_calls=[];real_translate=app.translate_image
+        app.translate_image=lambda: image_calls.append(True)
+        app.loaded(img,"automatic demo");root.update()
+        assert image_calls==[True]
+        app.auto_images.set(False);app.loaded(img,"manual demo");root.update()
+        assert image_calls==[True]
+        app.auto_images.set(True);app.translate_image=real_translate
+        screen_calls=[];real_live=app.start_live
+        app.start_live=lambda:screen_calls.append(True)
+        app.after_selection();deadline=time.monotonic()+1
+        while not screen_calls and time.monotonic()<deadline:root.update();time.sleep(.02)
+        assert screen_calls==[True]
+        app.auto_screen.set(False);app.after_selection();root.update()
+        assert screen_calls==[True]
+        app.auto_screen.set(True);app.start_live=real_live
         if sys.platform=="win32":
             app.region=(80,80,480,200);app.make_overlay();root.update_idletasks();app.drop_overlay()
             # Verify real Windows language discovery and the UI callback before starting a capture.

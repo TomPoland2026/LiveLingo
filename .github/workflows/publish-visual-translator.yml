@@ -1,11 +1,11 @@
 name: Torstein Visual Translator - Windows preview
 on:
   push:
-    branches: [torstein-visual-translator-preview-1.1]
+    branches: [torstein-visual-translator-preview-1.2]
     paths:
       - 'TorsteinVisualTranslator/**'
       - '.github/workflows/publish-visual-translator.yml'
-      - 'downloads/Torstein_Visual_Translator_1.1_Windows.zip'
+      - 'downloads/Torstein_Visual_Translator_1.2_Windows.zip'
   workflow_dispatch:
 permissions:
   contents: read
@@ -53,6 +53,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          unzip -tq Torstein_Visual_Translator_1.1_Windows.zip
-          sha256sum Torstein_Visual_Translator_1.1_Windows.zip > SHA256SUMS-Visual-Translator.txt
-          gh release create torstein-visual-translator-v1.1-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "Torstein Visual Translator 1.1 — Windows (preview)" --notes "Poprawka OCR: automatyczne sprawdzanie języka i instalacja brakujących składników Windows po zgodzie użytkownika. Testy natywnego OCR, PDF, geometrii, GUI i symulowanej instalacji. Faktyczne pobranie pakietu zależy od Windows Update. Wszystkie wcześniejsze funkcje zachowane. LiveLingo i dotychczasowe wydania pozostają bez zmian." Torstein_Visual_Translator_1.1_Windows.zip SHA256SUMS-Visual-Translator.txt
+          unzip -tq Torstein_Visual_Translator_1.2_Windows.zip
+          sha256sum Torstein_Visual_Translator_1.2_Windows.zip > SHA256SUMS-Visual-Translator.txt
+          gh release create torstein-visual-translator-v1.2-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "Torstein Visual Translator 1.2 — Windows (preview)" --notes "Automatyczne tłumaczenie wczytanych obrazów i nakładka po zaznaczeniu ekranu; tryb całego ekranu i wyświetlanie przetłumaczonych fragmentów w trakcie pracy. Testy OCR, PDF, geometrii, GUI, logiki instalacji i tłumaczenia stopniowego. Wszystkie wcześniejsze funkcje zachowane. LiveLingo i dotychczasowe wydania pozostają bez zmian." Torstein_Visual_Translator_1.2_Windows.zip SHA256SUMS-Visual-Translator.txt
