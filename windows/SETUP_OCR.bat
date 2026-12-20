@@ -8,7 +8,7 @@ if not exist "%PY%" (
   exit /b 1
 )
 echo Opcjonalne przygotowanie OCR: pobieranie silnika i modelu angielskiego.
-"%PY%" ocr_runtime.py eng
+"%PY%" -X utf8 ocr_runtime.py eng
 if errorlevel 1 (echo Nie udalo sie przygotowac OCR. Ponow probe w aplikacji.& pause&exit /b 1)
 echo OCR gotowy. Nie trzeba instalowac Tesseract osobno.
 pause

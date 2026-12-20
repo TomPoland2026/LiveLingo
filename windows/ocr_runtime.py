@@ -14,7 +14,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 import urllib.request
 
 MODEL_COMMIT = "65727574dfcd264acbb0c3e07860e4e9e9b22185"
@@ -258,6 +257,7 @@ class OcrEngine:
 
 
 if __name__ == "__main__":
+    if hasattr(sys.stdout,"reconfigure"):sys.stdout.reconfigure(errors="replace")
     try:
         ensure(sys.argv[1] if len(sys.argv)>1 else "eng", threading.Event(), print)
     except Exception as exc:
