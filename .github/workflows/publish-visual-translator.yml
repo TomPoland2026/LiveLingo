@@ -64,3 +64,5 @@ jobs:
           unzip -tq Torstein_Visual_Translator_1.8_Windows.zip
           sha256sum Torstein_Visual_Translator_1.8_Windows.zip > SHA256SUMS-Visual-Translator.txt
           gh release create torstein-visual-translator-v1.8-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "Torstein Visual Translator 1.8 — Windows (preview)" --notes "Dwa lokalne modele tłumaczenia EN ↔ PL działające na CPU; jednorazowe pobranie z kontrolą SHA-256, tłumaczenie nowych napisów bez Internetu, zachowana pamięć SQLite, tryb pod kursorem i wszystkie dotychczasowe funkcje. LiveLingo i wcześniejsze wydania pozostają bez zmian." Torstein_Visual_Translator_1.8_Windows.zip SHA256SUMS-Visual-Translator.txt
+
+# Preview 1.8: verify model installation and inference before publishing.
