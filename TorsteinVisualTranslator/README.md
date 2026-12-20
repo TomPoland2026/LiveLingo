@@ -1,11 +1,11 @@
-# Torstein Visual Translator 1.4 — Windows (wersja testowa)
+# Torstein Visual Translator 1.5 — Windows (wersja testowa)
 
 Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyciu lokalnego Torstein OCR (Windows.Media.Ocr), tłumaczy go i umieszcza w obszarach wykrytych przez OCR.
 
 ## Uruchomienie
 
 1. Rozpakuj cały ZIP w osobnym folderze.
-2. Uruchom `START.bat`. Windows 10/11 x64. Jeśli nie masz Python 3.12 x64 z Tkinter, launcher zaproponuje instalację oficjalnego, podpisanego instalatora do profilu użytkownika. Pillow jest pobierany z PyPI z weryfikacją skrótu. Nie wymaga instalacji Tesseracta ani uprawnień administratora.
+2. Uruchom `START.bat`. Windows 10/11 x64. Jeśli nie masz Python 3.12 x64 z Tkinter, launcher zaproponuje instalację oficjalnego, podpisanego instalatora do profilu użytkownika. Pillow, Windows Capture i wymagane biblioteki (około 52 MB dodatkowego pobrania) są instalowane automatycznie z PyPI z weryfikacją skrótów. Nie wymaga instalacji Tesseracta ani uprawnień administratora.
 3. Domyślnie angielski → polski. Wybierz inny język, jeśli potrzebujesz. Program sam sprawdzi dostępność OCR przed tłumaczeniem. Gdy zabraknie modelu, wybierz **Tak** i potwierdź zgodę administratora w Windows (UAC). Instalator pobierze wyłącznie wymagane oficjalne składniki Basic i OCR przez Windows Update, bez zmieniania języka wyświetlania. W razie potrzeby program poprosi o restart. Przycisk **Języki OCR Windows** wyświetla teraz stan zainstalowanych modeli i umożliwia instalację wybranego. Polski OCR nie jest potrzebny, jeśli jedynie tłumaczysz na polski.
 4. Przy pierwszym tłumaczeniu aplikacja pyta o zgodę na wysłanie odczytanych napisów do usługi Google Translate. OCR działa lokalnie; nie wysyła zdjęć ani zrzutów ekranu. Nie wpisuj danych poufnych w tłumaczonych obszarach.
 
@@ -15,6 +15,16 @@ Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyci
 - Możesz też wybrać **Aparat**, aby wykonać jedno zdjęcie domyślną kamerą Windows (wymaga zgody systemowej). Alternatywnie użyj aplikacji Aparat Windows i wczytaj zdjęcie.
 - **Automatycznie tłumacz wczytany obraz** jest domyślnie zaznaczone: od razu po wczytaniu pliku, schowka, PDF lub zdjęcia z kamery rozpoczyna się tłumaczenie i pojawiają się pierwsze gotowe wiersze. Po wyłączeniu opcji kliknij **Tłumacz obraz**. Oryginał jest w lewym panelu, wynik w prawym.
 - **Zapisz obraz PNG / JPG** zapisuje oddzielny plik. Można skopiować tekst lub zapisać TXT.
+
+## Nowość 1.5 – szybkie tłumaczenie okna
+
+1. Otwórz grę lub aplikację w trybie okna albo bez ramek.
+2. Ustaw języki, kliknij **⚡ Szybkie tłumaczenie okna** i wybierz konkretne okno z listy.
+3. Translator minimalizuje panel, przechwytuje wyłącznie wybrane okno przez Windows Graphics Capture i pokazuje napisy na nim. Jeżeli WGC jest niedostępne, próbuje bezpośrednio przechwycić to samo okno przez Pillow. Nie przechodzi automatycznie do skanowania pulpitu z ukrywaniem nakładki.
+4. Najnowsza klatka zastępuje poprzednią w pamięci, OCR pomija identyczne obrazy, a tłumaczenia wierszy są pobierane równolegle. Gotowe wiersze pojawiają się bez czekania na całość. Poprzednie napisy pozostają podczas oczekiwania na następne; po potwierdzonym zniknięciu tekstu nieaktualne napisy znikają. Nakładka nie jest okresowo ukrywana do przechwycenia.
+5. Przełączenie na inne okno ukrywa nakładkę; powrót ją przywraca. Ctrl+Alt+F9 kończy sesję (jeśli skrót dostępny); można także przywrócić panel i wybrać Zatrzymaj.
+
+Nie jest to tłumaczenie z zerową latencją: OCR i internet potrzebują czasu. Szybkość zależy od procesora, GPU, ilości tekstu oraz połączenia. WGC może wyświetlać systemową obwódkę przechwytywania. Ekskluzywny pełny ekran, chroniona zawartość i niektóre gry mogą blokować przechwytywanie lub nakładki. Skanowanych jest do 80 wierszy w wybranym oknie. Pozostałe tryby i funkcje z 1.4 są nadal dostępne.
 
 ## Stała nakładka – bez cyklicznego skanowania
 

@@ -60,7 +60,7 @@ class NativeEngine:
     def recognize(self,image):
         with tempfile.TemporaryDirectory(prefix="torstein-visual-") as tmp:
             path=Path(tmp)/"screen.png"
-            image.convert("RGB").save(path,"PNG")
+            image.convert("RGB").save(path,"PNG",compress_level=1)
             return self._request({"action":"layout","path":str(path),"language":self.language})["result"]
     def pdf_image(self,path,page):
         from PIL import Image

@@ -17,6 +17,8 @@ from steady_overlay import SteadyRows
 from pinned_overlay import PinRequests,run_pinned_loop
 from overlay_hotkeys import OverlayHotkeys
 from capture_mode import capture_screen,compositor_sync,color_matches,affinity,PROBE_BASE,PROBE_MARK
+from fast_capture import list_windows,target_exists,target_active,activate,bounds_candidates,match_bounds
+from fast_window import run_window
 from visual_core import LANGUAGES,Line,Row,Translator,normalize_lines,render,load_image
 
 BG="#101824";PANEL="#1a2636";FIELD="#253447";FG="#eef3fa";MUTED="#9db0c7";ACCENT="#66e4c5";KEY="#ff00ff"
@@ -76,9 +78,9 @@ class Preview(ttk.Frame):
 
 class App:
     def __init__(self,root):
-        self.root=root;self.root.title("Torstein Visual Translator 1.4");self.root.geometry("1180x790");self.root.minsize(890,660)
+        self.root=root;self.root.title("Torstein Visual Translator 1.5");self.root.geometry("1180x790");self.root.minsize(890,660)
         self.root.configure(bg=BG);self.root.protocol("WM_DELETE_WINDOW",self.close)
-        self.events=queue.Queue();self.job=None;self.thread=None;self.live=False;self.region=None;self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None;self.overlay_item=None;self.overlay_digest=None;self.capture_stable=False;self.overlay_hwnd=None;self.pin_requests=None;self.hotkeys=None
+        self.events=queue.Queue();self.job=None;self.thread=None;self.live=False;self.region=None;self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None;self.overlay_item=None;self.overlay_digest=None;self.capture_stable=False;self.overlay_hwnd=None;self.pin_requests=None;self.hotkeys=None;self.fast_target=None;self.fast_rect=None;self.fast_visible=False
         self.original=None;self.result=None;self.source_name="obraz";self.input_path=None;self.consent=False;self.installing=False;self.closing=False;self.selection=None;self.controls=[];self.pending_auto=False;self.load_serial=0
         self.build();self.root.after(25,self.dispatch);self.root.bind("<Map>",self.on_map,add="+")
     def build(self):
@@ -147,6 +149,9 @@ class App:
         selector.pack(side="left",padx=(0,8));self.controls.append((selector,"readonly"))
         self.refresh_button=button(mode_tools,"↻ Odśwież stałą nakładkę",self.refresh_pinned,False,False)
         ttk.Label(mode_tools,text="Ctrl+Alt+F8: odśwież  •  Ctrl+Alt+F9: zatrzymaj",style="Muted.TLabel").pack(side="left",padx=(4,0))
+        fast_tools=ttk.Frame(outer);fast_tools.pack(fill="x",pady=(0,8))
+        self.fast_button=button(fast_tools,"⚡ Szybkie tłumaczenie okna",self.choose_fast_window,True)
+        ttk.Label(fast_tools,text="Ciągły OCR bez ukrywania nakładki • wybierz okno programu lub gry",style="Muted.TLabel").pack(side="left",padx=(4,0))
         previews=ttk.Panedwindow(outer,orient="horizontal");previews.pack(fill="both",expand=True)
         self.left=Preview(previews,"ORYGINAŁ");self.right=Preview(previews,"TŁUMACZENIE W OBRAZIE")
         previews.add(self.left,weight=1);previews.add(self.right,weight=1)
@@ -364,9 +369,11 @@ class App:
     def make_overlay(self):
         self.drop_overlay();x,y,r,b=self.region
         w=self.overlay=tk.Toplevel(self.root);w.overrideredirect(True);w.attributes("-topmost",True)
-        w.geometry(f"{r-x}x{b-y}+{x}+{y}");w.configure(bg=KEY);w.attributes("-transparentcolor",KEY);w.attributes("-alpha",self.opacity.get()/100)
+        w.geometry(f"{r-x}x{b-y}+{max(0,x)}+{max(0,y)}");w.configure(bg=KEY);w.attributes("-transparentcolor",KEY);w.attributes("-alpha",self.opacity.get()/100)
         self.overlay_canvas=tk.Canvas(w,bg=KEY,highlightthickness=0,borderwidth=0);self.overlay_canvas.pack(fill="both",expand=True)
         w.update_idletasks();self.overlay_hwnd=configure_overlay(w)
+        if self.overlay_hwnd and (x<0 or y<0):
+            ctypes.windll.user32.SetWindowPos(self.overlay_hwnd,ctypes.c_void_p(-1),x,y,r-x,b-y,0x0010)
     def probe_capture(self):
         """One short calibration: verify the background is captured instead of our overlay."""
         w=self.overlay
@@ -410,7 +417,7 @@ class App:
         if self.overlay:
             try:self.overlay.destroy()
             except tk.TclError:pass
-        self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None;self.overlay_item=None;self.overlay_digest=None;self.overlay_hwnd=None;self.capture_stable=False
+        self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None;self.overlay_item=None;self.overlay_digest=None;self.overlay_hwnd=None;self.capture_stable=False;self.fast_target=None;self.fast_rect=None;self.fast_visible=False
     def overlay_result(self,token,img,result,partial=False):
         if self.job is not token or token.is_set() or not self.overlay:return
         # Magenta color key: all pixels outside recognized text remain genuinely transparent.
@@ -525,6 +532,89 @@ class App:
                     self.post(self.overlay_result,token,img,result)
                     token.wait(max(.15,period-(time.monotonic()-started)))
         self.launch_job(run,("Nakładka stabilna" if self.capture_stable else "Nakładka w trybie zgodności")+". Przywróć panel z paska zadań, aby zakończyć.")
+    def choose_fast_window(self):
+        if self.job or self.selection:return
+        try:targets=list_windows()
+        except Exception as e:messagebox.showerror("Szybkie tłumaczenie",str(e),parent=self.root);return
+        if not targets:
+            messagebox.showinfo("Szybkie tłumaczenie","Otwórz najpierw grę lub program w trybie okna.",parent=self.root);return
+        dialog=tk.Toplevel(self.root);dialog.title("Wybierz okno do tłumaczenia");dialog.geometry("660x390");dialog.configure(bg=BG);dialog.transient(self.root);dialog.grab_set()
+        ttk.Label(dialog,text="Wybierz okno gry lub programu",style="PanelTitle.TLabel").pack(anchor="w",padx=15,pady=12)
+        frame=ttk.Frame(dialog);frame.pack(fill="both",expand=True,padx=15)
+        choices=tk.Listbox(frame,bg=FIELD,fg=FG,selectbackground="#287767",selectforeground=FG,highlightthickness=0,font=("Segoe UI",11))
+        scroll=ttk.Scrollbar(frame,orient="vertical",command=choices.yview);choices.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right",fill="y");choices.pack(side="left",fill="both",expand=True)
+        for t in targets:choices.insert("end",t.title)
+        choices.selection_set(0)
+        def select(event=None):
+            selected=choices.curselection()
+            if not selected:return
+            target=targets[selected[0]];dialog.destroy();self.start_fast_window(target)
+        choices.bind("<Double-Button-1>",select);choices.bind("<Return>",select)
+        ttk.Button(dialog,text="Rozpocznij tłumaczenie",style="Accent.TButton",command=select).pack(pady=12)
+        choices.focus_set()
+    def start_fast_window(self,target,checked_tag=None):
+        if self.job:return
+        if not target_exists(target):
+            messagebox.showwarning("Szybkie tłumaczenie","Wybrane okno już nie istnieje.",parent=self.root);return
+        if checked_tag is None:self.check_language(lambda tag:self.start_fast_window(target,tag));return
+        if not self.allow():return
+        source,destination,_,style=self.settings()
+        try:
+            self.region=bounds_candidates(target)[0]
+            self.make_overlay();self.overlay.withdraw()
+            self.fast_target=target;self.fast_rect=None;self.fast_visible=False
+            self.region_label.configure(text="Okno: "+target.title[:42])
+            self.live=True;self.source_name="okno";self.input_path=None
+            self.root.iconify()
+        except Exception as e:
+            self.drop_overlay();self.live=False;messagebox.showerror("Szybkie tłumaczenie",str(e),parent=self.root);return
+        def run(token):
+            run_window(token,target,source,destination,checked_tag,style,
+                       lambda img,result,pending:self.post(self.fast_result,token,target,img,result,pending),
+                       lambda message:self.post(self.fast_status,token,message))
+        self.launch_job(run,"Szybkie tłumaczenie okna: uruchamiam przechwytywanie…")
+        self.hotkeys=OverlayHotkeys(lambda action:self.post(self.pin_hotkey,action));self.hotkeys.start()
+        self.root.after(120,lambda:activate(target) if self.fast_target==target else None)
+        self.root.after(150,self.watch_fast_window,self.job,target)
+    def fast_status(self,token,message):
+        if self.job is token and not token.is_set():self.msg(message)
+    def move_fast_overlay(self,rect):
+        if rect==self.fast_rect:return
+        x,y,r,b=rect
+        self.overlay.geometry(f"{r-x}x{b-y}+{max(0,x)}+{max(0,y)}")
+        self.overlay.update_idletasks()
+        if self.overlay_hwnd:ctypes.windll.user32.SetWindowPos(self.overlay_hwnd,ctypes.c_void_p(-1),x,y,r-x,b-y,0x0010)
+        self.fast_rect=rect
+    def fast_visibility(self,show):
+        if show==self.fast_visible or not self.overlay:return
+        if show:
+            self.overlay.deiconify();self.overlay.update_idletasks();self.overlay_hwnd=configure_overlay(self.overlay)
+            if self.fast_rect:
+                x,y,r,b=self.fast_rect
+                ctypes.windll.user32.SetWindowPos(self.overlay_hwnd,ctypes.c_void_p(-1),x,y,r-x,b-y,0x0010)
+        else:self.overlay.withdraw()
+        self.fast_visible=show
+    def watch_fast_window(self,token,target):
+        if self.job is not token or token.is_set() or self.fast_target!=target:return
+        if not target_exists(target):self.stop();return
+        show=bool(self.overlay_item is not None and self.root.state()=="iconic" and target_active(target))
+        if show and self.fast_rect:
+            x,y,r,b=self.fast_rect
+            try:
+                rect=match_bounds(bounds_candidates(target),(r-x,b-y))
+                self.move_fast_overlay(rect)
+            except RuntimeError:show=False
+        self.fast_visibility(show)
+        self.root.after(120,self.watch_fast_window,token,target)
+    def fast_result(self,token,target,img,result,pending):
+        if self.job is not token or token.is_set() or self.fast_target!=target:return
+        try:rect=match_bounds(bounds_candidates(target),img.size)
+        except RuntimeError:return
+        self.move_fast_overlay(rect)
+        self.overlay_result(token,img,result,pending)
+        self.fast_visibility(self.root.state()=="iconic" and target_active(target))
+        self.msg("Szybkie OCR • "+("tłumaczę nowe wiersze…" if pending else f"{len(result.rows)} wierszy • Ctrl+Alt+F9: zatrzymaj"))
     def publish_pin(self,token,img,result):
         if self.job is not token or token.is_set() or self.pin_requests is None:return
         if result.overlay.getchannel("A").getbbox() is None:
@@ -543,7 +633,7 @@ class App:
         self.msg("Nie odświeżono: "+error+suffix)
         if self.overlay_item is None and self.root.state()=="iconic":self.root.deiconify()
     def pin_hotkey(self,action):
-        if self.pin_requests is None or not self.job or self.job.is_set():return
+        if (self.pin_requests is None and self.fast_target is None) or not self.job or self.job.is_set():return
         if action=="refresh":self.refresh_pinned()
         elif action=="stop":self.stop()
     def refresh_pinned(self):
@@ -605,6 +695,7 @@ def main():
         assert app.left.image.size==app.right.image.size
         # The default automations are enabled, but can independently be turned off.
         assert app.auto_images.get() and app.auto_screen.get()
+        assert "Szybkie tłumaczenie" in app.fast_button.cget("text")
         image_calls=[];real_translate=app.translate_image
         app.translate_image=lambda: image_calls.append(True)
         app.loaded(img,"automatic demo");root.update()
