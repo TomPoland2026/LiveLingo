@@ -7,6 +7,7 @@ from tkinter import ttk, filedialog, messagebox
 from common import BG, FG, MUTED, ACCENT, LANGUAGES, translate, http_session, worker, Speaker
 from subtitle_files import translate_document, read_subtitle
 import ocr_runtime
+import torstein_bridge
 
 OCR_CODES={'en':'eng','pl':'pol','de':'deu','es':'spa','fr':'fra','it':'ita','pt':'por','uk':'ukr','ru':'rus','cs':'ces','sk':'slk','nl':'nld','sv':'swe','da':'dan','no':'nor','fi':'fin','tr':'tur','ja':'jpn','zh':'chi_sim','ko':'kor','ar':'ara'}
 OPTIONS=[f"{label} ({key})" for key,label in LANGUAGES.items()]
@@ -14,10 +15,10 @@ def code(s):return s.rsplit('(',1)[-1].rstrip(')') if '(' in s else 'auto'
 
 class SubtitleTools:
     def __init__(self, app):
-        self.app=app;self.root=app.root;self.window=None;self.overlay=None;self.job=None;self.region=None;self.region_scale=(1.,1.);self.selected_file=None;self.shutting=False;self.speaker=None;self.setup_consent=False
+        self.app=app;self.root=app.root;self.window=None;self.overlay=None;self.job=None;self.region=None;self.region_scale=(1.,1.);self.selected_file=None;self.shutting=False;self.speaker=None;self.setup_consent=False;self.capture_consent=False;self.torstein_process=None
     def show(self):
         if self.window and self.window.winfo_exists():self.window.deiconify();self.window.lift();return
-        w=self.window=tk.Toplevel(self.root);w.title("LiveLingo • Tłumaczenie napisów");w.geometry("700x610");w.minsize(580,510);w.protocol("WM_DELETE_WINDOW",self.close)
+        w=self.window=tk.Toplevel(self.root);w.title("LiveLingo • Tłumaczenie napisów");w.geometry("720x690");w.minsize(620,590);w.protocol("WM_DELETE_WINDOW",self.close)
         panel=ttk.Frame(w,padding=16);panel.pack(fill="both",expand=True)
         ttk.Label(panel,text="Tłumaczenie napisów",style="Header.TLabel").pack(anchor="w")
         ttk.Label(panel,text="Niezależnie od tłumacza mowy. OCR obrazu jest lokalne.",style="Muted.TLabel").pack(anchor="w",pady=(0,10))
@@ -28,6 +29,14 @@ class SubtitleTools:
         tabs=ttk.Notebook(panel);tabs.pack(fill="both",expand=True,pady=12)
         ocr=ttk.Frame(tabs,padding=12);tabs.add(ocr,text="Ekran (OCR)")
         file=ttk.Frame(tabs,padding=12);tabs.add(file,text="Pliki napisów")
+        torstein=ttk.Frame(tabs,padding=12);tabs.add(torstein,text="Torstein OCR")
+        ttk.Label(torstein,text="Obrazy, PDF, kamera i OCR na żywo",style="Header.TLabel").pack(anchor="w",pady=(0,8))
+        ttk.Label(torstein,text="Wbudowane narzędzie korzysta z natywnego OCR Windows. Zawiera schowek, lektora, tłumaczenie i eksport TXT/CSV/SRT. Nie wymaga instalacji Tesseract.",wraplength=550,style="Muted.TLabel").pack(anchor="w",pady=8)
+        ttk.Button(torstein,text="Otwórz Torstein OCR",command=self.open_torstein,style="Accent.TButton").pack(fill="x",pady=8)
+        ttk.Button(torstein,text="Dodaj język OCR Windows",command=self.open_language_settings).pack(fill="x",pady=5)
+        self.engine=tk.StringVar(value="Tesseract (dotychczasowy)")
+        ttk.Label(ocr,text="Silnik rozpoznawania tekstu").pack(anchor="w")
+        ttk.Combobox(ocr,textvariable=self.engine,values=["Tesseract (dotychczasowy)","Torstein OCR (Windows)"],state="readonly").pack(fill="x",pady=(0,6))
         self.region_text=tk.StringVar(value="Nie wybrano obszaru");ttk.Label(ocr,textvariable=self.region_text,wraplength=550).pack(anchor="w")
         ttk.Button(ocr,text="Zaznacz obszar ekranu",command=self.select_region).pack(fill="x",pady=6)
         self.ocr_lang=tk.StringVar(value="eng");ttk.Label(ocr,text="Model OCR (jeśli wykrywasz automatycznie)").pack(anchor="w")
@@ -35,7 +44,7 @@ class SubtitleTools:
         self.read=tk.BooleanVar(value=False);self.interval=tk.DoubleVar(value=1.0);ttk.Checkbutton(ocr,text="Czytaj tłumaczenie",variable=self.read).pack(anchor="w",pady=6)
         ttk.Label(ocr,text="Odstęp między skanami (sekundy)").pack(anchor="w");ttk.Spinbox(ocr,from_=.5,to=3,increment=.5,textvariable=self.interval,width=8).pack(anchor="w")
         ttk.Button(ocr,text="Rozpocznij OCR",style="Accent.TButton",command=self.start_ocr).pack(fill="x",pady=8)
-        ttk.Label(ocr,text="Pierwsze użycie: LiveLingo automatycznie pobierze silnik OCR i wybrany model języka. Bez osobnej instalacji Tesseract.",style="Muted.TLabel",wraplength=550).pack(anchor="w")
+        ttk.Label(ocr,text="Tesseract: automatyczne pobranie modelu. Torstein: korzysta z języków OCR Windows, bez pobierania Tesseract.",style="Muted.TLabel",wraplength=550).pack(anchor="w")
         self.file_label=tk.StringVar(value="Nie wybrano pliku");ttk.Label(file,textvariable=self.file_label,wraplength=550).pack(anchor="w")
         ttk.Button(file,text="Otwórz SRT / VTT / ASS / SSA / TXT",command=self.pick_file).pack(fill="x",pady=8)
         ttk.Button(file,text="Przetłumacz i zapisz kopię",style="Accent.TButton",command=self.start_file).pack(fill="x",pady=6)
@@ -43,7 +52,22 @@ class SubtitleTools:
         self.status=tk.StringVar(value="Gotowy");ttk.Label(panel,textvariable=self.status,wraplength=640).pack(fill="x",pady=5)
         self.progress=ttk.Progressbar(panel,maximum=100);self.progress.pack(fill="x")
         ttk.Button(panel,text="Zatrzymaj / anuluj",command=self.stop).pack(fill="x",pady=(7,0))
-    def busy(self):return self.job is not None
+    def busy(self):
+        return self.job is not None or (self.torstein_process is not None and self.torstein_process.poll() is None)
+    def native_selected(self):
+        return self.engine.get().startswith("Torstein")
+    def open_language_settings(self):
+        try:os.startfile("ms-settings:regionlanguage")
+        except Exception as e:self.msg(str(e))
+    def open_torstein(self):
+        if self.busy() or self.app.session or self.app.speaking:
+            messagebox.showwarning("Torstein OCR","Zakończ poprzednią operację lub tłumaczenie mowy.",parent=self.window);return
+        try:
+            self.torstein_process=torstein_bridge.launch_full_tool()
+            self.msg("Torstein OCR otwarty. Zamknij jego okno przed ponownym uruchomieniem tłumacza mowy.")
+        except Exception as e:messagebox.showerror("Torstein OCR",str(e),parent=self.window)
+    def native_language(self):
+        return next((k for k,v in OCR_CODES.items() if v==self._ocr_language()),"en")
     def msg(self,t):
         if self.window and self.window.winfo_exists():self.status.set(t)
     def post(self,fn,*args):self.app.bus.post(fn,*args)
@@ -51,11 +75,18 @@ class SubtitleTools:
         return OCR_CODES.get(code(self.src.get()),self.ocr_lang.get())
     def prepare_ocr(self,language,callback):
         """Install optional OCR components asynchronously, then resume the action."""
+        native=self.native_selected()
         try:
-            if ocr_runtime.ready(language):return True
+            if native and not ocr_runtime.capture_missing():return True
+            if not native and ocr_runtime.ready(language):return True
         except Exception as e:
             self.msg("OCR: "+str(e));return False
-        if not self.setup_consent:
+        if native and not self.capture_consent:
+            if not messagebox.askyesno("Przygotowanie przechwytywania",
+                "Torstein OCR jest wbudowany w Windows. LiveLingo pobierze tylko bibliotekę Pillow do zaznaczania ekranu. Czy kontynuować?",parent=self.window):
+                return False
+            self.capture_consent=True
+        if not native and not self.setup_consent:
             if not messagebox.askyesno("Przygotowanie OCR",
                 "LiveLingo pobierze silnik Tesseract i potrzebny model językowy (ok. 30–40 MB przy pierwszym użyciu). "
                 "Instalacja lokalna, bez administratora. Potrzebny jest Internet. Czy kontynuować?",
@@ -67,7 +98,9 @@ class SubtitleTools:
         self.msg("Przygotowywanie OCR…")
         def run():
             try:
-                ocr_runtime.ensure(language,token,lambda message:self.post(self._setup_status,token,message))
+                report=lambda message:self.post(self._setup_status,token,message)
+                if native:ocr_runtime.ensure_capture(token,report)
+                else:ocr_runtime.ensure(language,token,report)
             except Exception as e:
                 self.post(self._setup_done,token,False,str(e),callback)
             else:
@@ -153,16 +186,19 @@ class SubtitleTools:
             from PIL import ImageOps
             src,dst=code(self.src.get()),code(self.dst.get());interval=max(.5,min(3,float(self.interval.get())));read=self.read.get();region=self.region
         except Exception as e:messagebox.showerror("OCR",str(e),parent=self.window);return
+        native=self.native_selected();native_language=self.native_language() if native else None
         token=self.job=threading.Event();self.make_overlay();self.window.withdraw();self.root.iconify();self.speaker=Speaker(self.app.bus,lambda err:self.msg(str(err))) if read else None
         def run():
             last="";cache={};blank=0
             try:
-                with ocr_runtime.OcrEngine(language) as engine, http_session() as session:
+                selected=torstein_bridge.NativeEngine(native_language,token) if native else ocr_runtime.OcrEngine(language)
+                with selected as engine, http_session() as session:
                     while not token.is_set():
                         img=self.capture_image(token,region)
                         if img is None:break
-                        img=ImageOps.autocontrast(img.convert("L"))
-                        if img.height<160:img=img.resize((img.width*2,img.height*2))
+                        if not native:
+                            img=ImageOps.autocontrast(img.convert("L"))
+                            if img.height<160:img=img.resize((img.width*2,img.height*2))
                         raw=" ".join(engine.recognize(img).split())
                         if not raw:
                             blank+=1

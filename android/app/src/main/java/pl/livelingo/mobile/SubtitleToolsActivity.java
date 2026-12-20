@@ -20,10 +20,10 @@ import java.util.concurrent.*;
 
 /** New tools are separate from the stable activity and its speech state. */
 public final class SubtitleToolsActivity extends Activity {
-    private static final int PICK=320, SAVE=321, PROJECTION=322;
+    private static final int PICK=320, SAVE=321, PROJECTION=322, SAVE_OCR=323;
     private static final int BG=0xff0d111a,PANEL=0xff181f2b,FG=0xffedf5f8,ACCENT=0xff62e8c1;
-    private LinearLayout normal,pip;private TextView monitor,pipText,status,fileName,progressText;private Spinner src,dst,region,frequency;private CheckBox read,overlay,autoPip;private EditText l,t,r,b;
-    private Uri input;private String name="",pendingOutput="",pendingName="";private volatile boolean cancelFile,working;private Future<?> task;private volatile Thread fileThread;private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private LinearLayout normal,pip;private TextView monitor,pipText,status,fileName,progressText;private Spinner src,dst,region,frequency,ocrScript;private CheckBox read,overlay,autoPip;private EditText l,t,r,b;
+    private Uri input;private String name="",pendingOutput="",pendingName="",pendingOcr="";private volatile boolean cancelFile,working;private Future<?> task;private volatile Thread fileThread;private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final Handler ui=new Handler(Looper.getMainLooper());
     private int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private LinearLayout vertical(){LinearLayout x=new LinearLayout(this);x.setOrientation(LinearLayout.VERTICAL);return x;}
@@ -40,7 +40,7 @@ public final class SubtitleToolsActivity extends Activity {
         normal=vertical();root.addView(normal,new LinearLayout.LayoutParams(-1,-1));ScrollView scroll=new ScrollView(this);normal.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));LinearLayout body=vertical();body.setPadding(dp(14),dp(8),dp(14),dp(18));scroll.addView(body);
         body.addView(text("LiveLingo • Napisy",27,ACCENT));label(body,"Nowe tryby nie zmieniają tłumacza mowy.");gap(body);
         LinearLayout langs=card(body);label(langs,"Język tekstu");String[] names=new String[Languages.TARGET_LABELS.length+1];names[0]="Wykryj automatycznie";System.arraycopy(Languages.TARGET_LABELS,0,names,1,Languages.TARGET_LABELS.length);src=select(langs,names,2);label(langs,"Tłumacz na");dst=select(langs,Languages.TARGET_LABELS,0);
-        LinearLayout ocr=card(body);ocr.addView(text("1. Napisy z ekranu (OCR)",20,ACCENT));label(ocr,"Lokalne rozpoznawanie tekstu w alfabecie łacińskim. Zaznacz obszar w procentach przechwytywanego obrazu.");region=select(ocr,new String[]{"Dolna 1/3 (napisy filmu)","Środek ekranu","Cały ekran","Własny obszar (%)"},0);
+        LinearLayout ocr=card(body);ocr.addView(text("1. Napisy z ekranu (OCR)",20,ACCENT));label(ocr,"Lokalne rozpoznawanie tekstu. Wybierz alfabet Torstein OCR oraz obszar w procentach przechwytywanego obrazu.");ocrScript=select(ocr,OcrScripts.LABELS,Math.max(0,Math.min(OcrScripts.LABELS.length-1,getIntent().getIntExtra("ocrScript",0))));region=select(ocr,new String[]{"Dolna 1/3 (napisy filmu)","Środek ekranu","Cały ekran","Własny obszar (%)"},0);
         LinearLayout ranges=vertical();label(ranges,"Lewo / góra / prawo / dół (0–100%)");LinearLayout row=new LinearLayout(this);ranges.addView(row);l=percent(row,"L",0);t=percent(row,"G",68);r=percent(row,"P",100);b=percent(row,"D",100);ocr.addView(ranges);ranges.setVisibility(View.GONE);
         region.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int x,long id){ranges.setVisibility(x==3?View.VISIBLE:View.GONE);}public void onNothingSelected(AdapterView<?> p){}});
         label(ocr,"Częstotliwość skanowania");frequency=select(ocr,new String[]{"0,6 s","0,85 s (zalecane)","1,5 s","2,5 s"},1);
@@ -49,6 +49,8 @@ public final class SubtitleToolsActivity extends Activity {
         btn(ocr,"Rozpocznij tłumaczenie ekranu",this::startProjection);
         btn(ocr,"Zatrzymaj OCR",()->{if(ScreenOcrService.active)startService(new Intent(this,ScreenOcrService.class).setAction(ScreenOcrService.STOP));});
         btn(ocr,"Małe okno PiP",this::enterPip);
+        btn(ocr,"Eksport sesji OCR (SRT / TXT / CSV)",this::exportOcr);
+        btn(ocr,"Torstein OCR – zdjęcia i PDF",()->startActivity(new Intent(this,TorsteinOcrActivity.class)));
         monitor=text("Oczekiwanie na tekst…",20,FG);monitor.setTextIsSelectable(true);ocr.addView(monitor);
         status=text("Gotowy",13,ACCENT);ocr.addView(status);
         LinearLayout files=card(body);files.addView(text("2. Tłumaczenie pliku napisów",20,ACCENT));label(files,"SRT, VTT, ASS, SSA, TXT. Zachowuje czasy i format. Pierwsze użycie może pobrać model.");
@@ -61,7 +63,7 @@ public final class SubtitleToolsActivity extends Activity {
     private String target(){return Languages.TARGET_CODES[dst.getSelectedItemPosition()];}
     private void startProjection(){
         if(ScreenOcrService.active||ScreenOcrService.launching)return;
-        if(Session.active||Session.preparing){new AlertDialog.Builder(this).setMessage("Najpierw zatrzymaj tłumaczenie mowy w głównym ekranie.").setPositiveButton("OK",null).show();return;}
+        if(Session.active||Session.preparing||TorsteinOcrActivity.busy){new AlertDialog.Builder(this).setMessage("Najpierw zatrzymaj tłumaczenie mowy lub Torstein OCR.").setPositiveButton("OK",null).show();return;}
         if(working){Toast.makeText(this,"Zakończ tłumaczenie pliku.",Toast.LENGTH_SHORT).show();return;}
         if(overlay.isChecked()&&!Settings.canDrawOverlays(this)&&!autoPip.isChecked()){new AlertDialog.Builder(this).setTitle("Brak uprawnienia nakładki").setMessage("Możesz użyć małego okna PiP lub podglądu w aplikacji.").setPositiveButton("Użyj PiP",(d,w)->{autoPip.setChecked(true);overlay.setChecked(false);startProjection();}).setNegativeButton("Podgląd w aplikacji",(d,w)->{overlay.setChecked(false);startProjection();}).setNeutralButton("Anuluj",null).show();return;}
         try{bounds();MediaProjectionManager m=getSystemService(MediaProjectionManager.class);startActivityForResult(m.createScreenCaptureIntent(),PROJECTION);}catch(Exception e){status.setText("OCR: "+e.getMessage());}
@@ -69,6 +71,15 @@ public final class SubtitleToolsActivity extends Activity {
     private int[] bounds(){int pos=region.getSelectedItemPosition();if(pos==0)return new int[]{0,68,100,100};if(pos==1)return new int[]{15,25,85,75};if(pos==2)return new int[]{0,0,100,100};int a=Integer.parseInt(l.getText().toString()),g=Integer.parseInt(t.getText().toString()),p=Integer.parseInt(r.getText().toString()),d=Integer.parseInt(b.getText().toString());if(a<0||g<0||p>100||d>100||p-a<5||d-g<5)throw new IllegalArgumentException("Nieprawidłowy obszar. Wpisz 0–100%, minimum 5%.");return new int[]{a,g,p,d};}
     private void enterPip(){try{if(!ScreenOcrService.active&&!ScreenOcrService.launching){Toast.makeText(this,"Najpierw uruchom OCR.",Toast.LENGTH_SHORT).show();return;}enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(new Rational(16,7)).build());}catch(Exception e){Toast.makeText(this,"PiP niedostępne.",Toast.LENGTH_SHORT).show();}}
     @Override public void onPictureInPictureModeChanged(boolean inPip,Configuration c){super.onPictureInPictureModeChanged(inPip,c);if(normal!=null){normal.setVisibility(inPip?View.GONE:View.VISIBLE);pip.setVisibility(inPip?View.VISIBLE:View.GONE);normal.getParent().requestLayout();}}
+    private void exportOcr(){
+        if(ScreenOcrService.active||ScreenOcrService.launching){Toast.makeText(this,"Zatrzymaj sesję OCR przed eksportem.",Toast.LENGTH_SHORT).show();return;}
+        if(ScreenOcrService.history.count()==0){Toast.makeText(this,"Nie ma zakończonych napisów OCR.",Toast.LENGTH_SHORT).show();return;}
+        new AlertDialog.Builder(this).setTitle("Format eksportu").setItems(new String[]{"SRT (napisy)","TXT (tekst)","CSV (historia)"},(d,x)->{
+            String ext=x==0?"srt":x==1?"txt":"csv";
+            pendingOcr=x==0?ScreenOcrService.history.srt():x==1?ScreenOcrService.history.txt():ScreenOcrService.history.csv();
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(x==2?"text/csv":"text/plain").putExtra(Intent.EXTRA_TITLE,"LiveLingo-OCR."+ext),SAVE_OCR);
+        }).show();
+    }
     private void pickFile(){if(working)return;startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),PICK);}
     private String getName(Uri uri){try(Cursor cur=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(cur!=null&&cur.moveToFirst())return cur.getString(0);}catch(Exception ignored){}return "napisy.srt";}
     private String extension(String s){int i=s.lastIndexOf('.');return i<0?"":s.substring(i+1).toLowerCase(Locale.ROOT);}
@@ -92,8 +103,13 @@ public final class SubtitleToolsActivity extends Activity {
         if(request==PICK&&result==RESULT_OK&&data!=null){input=data.getData();name=getName(input);fileName.setText(name);}
         else if(request==SAVE){
             final String output=pendingOutput;pendingOutput="";if(result==RESULT_OK&&data!=null&&!cancelFile){Uri uri=data.getData();if(uri==null||uri.equals(input)){working=false;progressText.setText("Wybierz nową kopię, nie oryginał.");return;}worker.submit(()->{String msg;try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new IOException("Nie można zapisać.");out.write(output.getBytes(StandardCharsets.UTF_8));msg="Zapisano przetłumaczone napisy.";}catch(Exception e){msg="Błąd zapisu: "+e.getMessage();}final String complete=msg;ui.post(()->{working=false;progressText.setText(complete);});});}else{working=false;progressText.setText("Zapis anulowany.");}
+        }else if(request==SAVE_OCR){
+            final String output=pendingOcr;pendingOcr="";
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null){
+                final Uri uri=data.getData();worker.submit(()->{try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new IOException("Nie można zapisać.");out.write(output.getBytes(StandardCharsets.UTF_8));ui.post(()->Toast.makeText(this,"Zapisano sesję OCR.",Toast.LENGTH_SHORT).show());}catch(Exception e){ui.post(()->Toast.makeText(this,"Błąd zapisu: "+e.getMessage(),Toast.LENGTH_LONG).show());}});
+            }
         }else if(request==PROJECTION&&result==RESULT_OK&&data!=null){
-            try{int[] c=bounds();int[] speeds={600,850,1500,2500};ScreenOcrService.launching=true;startForegroundService(new Intent(this,ScreenOcrService.class).putExtra("projection",data).putExtra("result",result).putExtra("source",source()).putExtra("target",target()).putExtra("left",c[0]).putExtra("top",c[1]).putExtra("right",c[2]).putExtra("bottom",c[3]).putExtra("interval",speeds[frequency.getSelectedItemPosition()]).putExtra("read",read.isChecked()).putExtra("overlay",overlay.isChecked()&&!autoPip.isChecked()));if(autoPip.isChecked())ui.postDelayed(this::enterPip,850);}catch(Exception e){ScreenOcrService.launching=false;status.setText("OCR: "+e.getMessage());}
+            try{int[] c=bounds();int[] speeds={600,850,1500,2500};ScreenOcrService.launching=true;startForegroundService(new Intent(this,ScreenOcrService.class).putExtra("projection",data).putExtra("result",result).putExtra("source",source()).putExtra("target",target()).putExtra("left",c[0]).putExtra("top",c[1]).putExtra("right",c[2]).putExtra("bottom",c[3]).putExtra("interval",speeds[frequency.getSelectedItemPosition()]).putExtra("ocrScript",ocrScript.getSelectedItemPosition()).putExtra("read",read.isChecked()).putExtra("overlay",overlay.isChecked()&&!autoPip.isChecked()));if(autoPip.isChecked())ui.postDelayed(this::enterPip,850);}catch(Exception e){ScreenOcrService.launching=false;status.setText("OCR: "+e.getMessage());}
         }
     }
     @Override protected void onDestroy(){cancelFile=true;if(task!=null)task.cancel(true);worker.shutdownNow();ui.removeCallbacksAndMessages(null);super.onDestroy();}

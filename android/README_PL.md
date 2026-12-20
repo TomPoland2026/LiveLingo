@@ -124,3 +124,23 @@ Projekt nie jest kopią żadnej istniejącej aplikacji. Kompilację i weryfikacj
   ustawienia i tagi zachowane; plik oryginalny nie jest zmieniany. UTF-8/UTF-16,
   awaryjne Windows-1250.
 - APK z -PsubtitlePreview ma nowe ID (instalacja obok 1.6), testowy podpis i osobne modele.
+
+## LiveLingo 1.8.0 Torstein OCR — osobna wersja testowa
+- Nowy przycisk Torstein OCR na głównym ekranie: otwórz zdjęcie/zrzut, zrób pełne
+  zdjęcie w systemowej aplikacji aparatu, otwórz PDF (do 80 MB, do 20 stron naraz),
+  odczytaj tekst, edytuj go, przetłumacz, przeczytaj lektorem i zapisz TXT/CSV.
+- Ekran OCR nadal ma te same ustawienia regionu, odstępu, nakładki, PiP i lektora.
+  Dodano wybór modelu skryptu (łaciński domyślnie, chiński, japoński, koreański,
+  dewanagari), eksport rzeczywistej zakończonej sesji SRT/TXT/CSV (maks. 5000
+  ostatnich segmentów, w pamięci, bez zapisywania obrazów).
+- OCR Android korzysta z lokalnych modeli ML Kit w APK, nie z niedostępnego
+  na Androidzie silnika Windows. Nie obsługuje alfabetu cyrylickiego i arabskiego
+  w OCR, choć dotychczasowe tłumaczenia tekstu/mowy nadal mają swoją listę języków.
+  Pierwsze tłumaczenie wymaga pobrania modeli. Aparat wymaga działającej aplikacji
+  systemowej; PDF chronione hasłem mogą nie działać. Odczyt PDF nie zachowuje
+  tabel/formatowania. Obrazy i PDF są przetwarzane lokalnie, tymczasowe pliki
+  usuwane po pracy; zdjęcie przechwycone przez aparat jest usuwane z cache.
+- Kompiluj: gradlew.bat assembleDebug -PtorsteinPreview; wersja testowa ma
+  ID pl.livelingo.auto14.torstein i instaluje się obok 1.6 oraz 1.7.1.
+  Stare aplikacje i ich zapisane dane zostają nienaruszone; modele w wersji
+  testowej mogą wymagać ponownego pobrania.

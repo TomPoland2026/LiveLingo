@@ -25,12 +25,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class ScreenOcrService extends Service {
     static final String STOP="pl.livelingo.OCR_STOP";static volatile boolean active=false,launching=false;
     static volatile String status="Gotowy",original="",translated="";
+    static final OcrHistory history=new OcrHistory();
     private static final int NOTICE=9751;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private HandlerThread captureThread;private Handler captureHandler;private MediaProjection projection;private VirtualDisplay display;private ImageReader reader;
     private ExecutorService work;private TextRecognizer recognizer;private TextTranslator translator;
     private final AtomicBoolean processing=new AtomicBoolean();private volatile boolean stopping;
-    private long lastFrame;private int interval=850,left=0,right=100,top=68,bottom=100;private int blank;private String last="";
+    private long lastFrame,startTime;private int interval=850,left=0,right=100,top=68,bottom=100;private int blank;private String last="";
     private final LinkedHashMap<String,String> cache=new LinkedHashMap<>();private boolean read,overlayRequested;private String target;
     private WindowManager wm;private LinearLayout overlay;private TextView overlayText;private SpeechOutput speaker;
     @Override public IBinder onBind(Intent i){return null;}
@@ -38,17 +39,17 @@ public final class ScreenOcrService extends Service {
         if(i==null||STOP.equals(i.getAction())){finish("OCR zatrzymany.");return START_NOT_STICKY;}
         if(active)return START_NOT_STICKY;
         launching=false;
-        active=true;stopping=false;original="";translated="";status="Uruchamianie OCR…";
+        active=true;stopping=false;original="";translated="";status="Uruchamianie OCR…";startTime=SystemClock.elapsedRealtime();history.reset();
         try{
             NotificationManager nm=getSystemService(NotificationManager.class);nm.createNotificationChannel(new NotificationChannel("live_ocr","Tłumaczenie ekranu",NotificationManager.IMPORTANCE_LOW));
             PendingIntent open=PendingIntent.getActivity(this,9751,new Intent(this,SubtitleToolsActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
             PendingIntent stop=PendingIntent.getService(this,9752,new Intent(this,ScreenOcrService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
             Notification n=new Notification.Builder(this,"live_ocr").setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle("LiveLingo • tłumaczenie ekranu").setContentText("OCR aktywne – dotknij, aby otworzyć").setContentIntent(open).setOngoing(true).addAction(0,"Zatrzymaj",stop).build();
             startForeground(NOTICE,n,android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
-            if(Session.active)throw new IllegalStateException("Najpierw zatrzymaj tłumaczenie mowy.");
+            if(Session.active||TorsteinOcrActivity.busy)throw new IllegalStateException("Najpierw zatrzymaj tłumaczenie mowy lub Torstein OCR.");
             interval=i.getIntExtra("interval",850);left=i.getIntExtra("left",0);right=i.getIntExtra("right",100);top=i.getIntExtra("top",68);bottom=i.getIntExtra("bottom",100);
             read=i.getBooleanExtra("read",false);overlayRequested=i.getBooleanExtra("overlay",true);target=i.getStringExtra("target");String source=i.getStringExtra("source");
-            recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);translator=new TextTranslator(source,target);work=Executors.newSingleThreadExecutor();
+            recognizer=OcrScripts.create(i.getIntExtra("ocrScript",0));translator=new TextTranslator(source,target);work=Executors.newSingleThreadExecutor();
             if(read)speaker=SpeechOutput.get(this);
             captureThread=new HandlerThread("LiveLingo-screen");captureThread.start();captureHandler=new Handler(captureThread.getLooper());
             MediaProjectionManager manager=getSystemService(MediaProjectionManager.class);Intent token=i.getParcelableExtra("projection");projection=manager.getMediaProjection(i.getIntExtra("result",Activity.RESULT_CANCELED),token);
@@ -82,22 +83,22 @@ public final class ScreenOcrService extends Service {
             ByteBuffer source=plane.getBuffer().duplicate();ByteBuffer packed=ByteBuffer.allocateDirect(cw*ch*4);
             for(int row=0;row<ch;row++){int offset=(y+row)*plane.getRowStride()+x*plane.getPixelStride();source.clear();source.position(offset);source.limit(offset+cw*4);packed.put(source);}
             packed.flip();crop=Bitmap.createBitmap(cw,ch,Bitmap.Config.ARGB_8888);crop.copyPixelsFromBuffer(packed);
-            Bitmap frame=crop;work.execute(()->recognize(frame));submitted=true;crop=null;
+            Bitmap frame=crop;long at=Math.max(0,now-startTime);work.execute(()->recognize(frame,at));submitted=true;crop=null;
         }catch(Exception e){if(!stopping)status="OCR: "+e.getMessage();}
         finally{if(image!=null)image.close();if(bitmap!=null)bitmap.recycle();if(crop!=null)crop.recycle();if(claimed&&!submitted)processing.set(false);}
     }
-    private void recognize(Bitmap bitmap){
+    private void recognize(Bitmap bitmap,long at){
         try{
             if(stopping)return;
             String text=Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap,0)),25,TimeUnit.SECONDS).getText().trim().replaceAll("\\s+"," ");
             if(stopping)return;
             if(text.isEmpty()){
-                if(++blank>=3){last="";original="";translated="";ui.post(this::updateOverlay);}return;
+                if(++blank>=3){last="";original="";translated="";history.update(at,"","");ui.post(this::updateOverlay);}return;
             }
             blank=0;if(last.equals(text))return;
             original=text;status="Tłumaczenie ekranu…";
             String result=cache.get(text);if(result==null){result=translator.translate(text);if(cache.size()>180)cache.clear();cache.put(text,result);}
-            if(stopping)return;last=text;translated=result;status="OCR aktywne";final String spoken=result;
+            if(stopping)return;last=text;translated=result;history.update(at,text,result);status="OCR aktywne";final String spoken=result;
             ui.post(()->{if(stopping)return;updateOverlay();if(read&&speaker!=null)speaker.readNow(spoken,target);});
         }catch(Exception e){if(!stopping)status="OCR: "+(e.getMessage()==null?"sprawdź model tłumaczeń":e.getMessage());}
         finally{bitmap.recycle();processing.set(false);}
@@ -117,7 +118,7 @@ public final class ScreenOcrService extends Service {
     private void updateOverlay(){if(overlayText!=null)overlayText.setText(translated.isEmpty()?"Oczekiwanie na tekst…":translated);}
     private void finish(String message){if(stopping)return;stopping=true;status=message;stopSelf();}
     @Override public void onDestroy(){
-        stopping=true;active=false;launching=false;
+        stopping=true;history.finish(Math.max(0,SystemClock.elapsedRealtime()-startTime));active=false;launching=false;
         if(overlay!=null){try{wm.removeView(overlay);}catch(Exception ignored){}overlay=null;}if(read&&speaker!=null)speaker.stop();
         if(display!=null){display.release();display=null;}if(reader!=null){reader.close();reader=null;}
         if(projection!=null){projection.stop();projection=null;}if(captureThread!=null)captureThread.quitSafely();

@@ -1,0 +1,101 @@
+name: LiveLingo Torstein integration (Windows and Android)
+on:
+  push:
+    branches: [torstein-integration-preview-1.8]
+    paths:
+      - 'windows/**'
+      - 'android/**'
+      - 'downloads/LiveLingo_Windows_1.2_Torstein.zip'
+      - 'downloads/LiveLingo_Mobile_1.8.0_Android_Studio.zip'
+      - '.github/workflows/publish-torstein-integration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Verify the previous functionality and both native OCR engines
+        working-directory: windows
+        run: |
+          python -m venv .ocr-test
+          .\.ocr-test\Scripts\python.exe -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.ocr-test\Scripts\python.exe tests/ocr_integration.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.ocr-test\Scripts\python.exe tests/torstein_integration.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -STA -ExecutionPolicy Bypass -File torstein/tests/Smoke.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile and run existing Android regression tests plus OCR history
+        working-directory: android
+        shell: bash
+        run: |
+          mkdir -p /tmp/livelingo-tests
+          J=app/src/main/java/pl/livelingo/mobile
+          SDK="$ANDROID_HOME/platforms/android-35/android.jar"
+          javac -encoding UTF-8 -cp "$SDK" -d /tmp/livelingo-tests "$J"/{AutoLanguage,ConversationPair,Languages,OverlayPlacement,Session,SpeechSequence,VoiceWave,SubtitleDocument,OcrHistory}.java tests/*.java
+          for T in AutoLanguageTests ConversationTests LanguageTests OverlayPlacementTests TranslationOnlyTests VoiceWaveTests SubtitleDocumentTests OcrHistoryTests; do
+            java -cp "/tmp/livelingo-tests:$SDK" pl.livelingo.mobile.$T
+          done
+      - name: Build separate APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug -PtorsteinPreview
+      - name: Verify signature and package identity
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk downloads/LiveLingo_Mobile_1.8.0_Torstein.apk
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs downloads/LiveLingo_Mobile_1.8.0_Torstein.apk
+          AAPT=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
+          "$AAPT" dump badging downloads/LiveLingo_Mobile_1.8.0_Torstein.apk | grep "^package: name='pl.livelingo.auto14.torstein'"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: torstein-android-apk
+          path: downloads/LiveLingo_Mobile_1.8.0_Torstein.apk
+          compression-level: 0
+          retention-days: 7
+  publish:
+    needs: [windows,android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: torstein-android-apk
+          path: downloads
+      - name: Publish preview only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd downloads
+          unzip -tq LiveLingo_Windows_1.2_Torstein.zip
+          unzip -tq LiveLingo_Mobile_1.8.0_Android_Studio.zip
+          sha256sum LiveLingo_Windows_1.2_Torstein.zip LiveLingo_Mobile_1.8.0_Torstein.apk LiveLingo_Mobile_1.8.0_Android_Studio.zip > SHA256SUMS-Torstein-Integration.txt
+          gh release create v1.8.0-torstein-integration-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "LiveLingo Android 1.8.0 / Windows 1.2 — Torstein OCR (preview)" --notes "Windows: dotychczasowy Tesseract oraz niezależny natywny Torstein OCR i pełne narzędzie dokumentów. Android: lokalne ML Kit OCR zdjęć/PDF/aparatu, nowe alfabety, eksport SRT/TXT/CSV sesji ekranu. Zachowane moduły mowy i poprzednie wersje. APK testowy instaluje się obok poprzednich. Testy Windows OCR i regresji, kompilacja oraz weryfikacja podpisu APK; rzeczywiste przechwytywanie/kamera wymagają próby na urządzeniu." LiveLingo_Windows_1.2_Torstein.zip LiveLingo_Mobile_1.8.0_Torstein.apk LiveLingo_Mobile_1.8.0_Android_Studio.zip SHA256SUMS-Torstein-Integration.txt

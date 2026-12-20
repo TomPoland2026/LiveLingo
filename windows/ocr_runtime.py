@@ -188,6 +188,19 @@ def missing_packages():
     return missing
 
 
+def capture_missing():
+    try:importlib.import_module("PIL.Image")
+    except (ImportError,OSError):return [PACKAGES["PIL.Image"]]
+    return []
+
+
+def ensure_capture(cancel,report):
+    _check_cancel(cancel)
+    install_packages(capture_missing(),cancel,report)
+    if capture_missing():raise RuntimeError("Pillow nie jest dostępny. Uruchom LiveLingo ponownie.")
+    report("Przechwytywanie gotowe.")
+
+
 def ready(language, data=None):
     return not missing_packages() and valid_model(language, data)
 

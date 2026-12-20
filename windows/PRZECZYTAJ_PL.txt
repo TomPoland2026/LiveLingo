@@ -90,3 +90,18 @@ NARZĘDZIA NAPISÓW (Windows 1.1.1 Auto OCR, wersja testowa)
   Biblioteki i modele są pobierane z przypiętych wersji, z kontrolą sum.
   Tesseract i modele: Apache-2.0; tesserocr: MIT; Pillow: HPND.
   Źródła: https://pypi.org/project/tesserocr/ ; https://github.com/tesseract-ocr/tessdata_fast
+
+LIVELINGO 1.2 — INTEGRACJA TORSTEIN OCR (PREVIEW)
+- Tłumaczenie napisów → Ekran (OCR) → Silnik rozpoznawania: wybierz dotychczasowy
+  Tesseract (domyślny) lub Torstein OCR (Windows). Oba używają dotychczasowej
+  nakładki i tego samego tłumacza/lektorów LiveLingo. Torstein nie pobiera
+  silnika Tesseract; przy pierwszym użyciu przechwytywania pobierane jest Pillow,
+  jeśli go brakuje. Wybierz język OCR, a gdy Windows nie ma tego pakietu, dodaj
+  go w ustawieniach języka Windows lub wybierz Tesseract.
+- W zakładce Torstein OCR otworzysz wbudowany pełny moduł: zdjęcia, PDF, schowek,
+  pojedyncze zdjęcie aparatem, ekran, napisy, lektor, eksport TXT/CSV/SRT.
+  Zamknij jego okno przed uruchomieniem tłumacza mowy. Uruchomienie nie wymaga
+  osobnej instalacji Torstein OCR. Zawarty silnik to Windows.Media.Ocr, nie
+  własne wagi sieci neuronowej. Szczegóły: torstein\README_PL.txt.
+- Dotychczasowy moduł mowy, modele, ustawienia, historia i translacja plików
+  pozostają w tej samej wersji. Nie usuwaj istniejących danych aplikacji.
