@@ -2,10 +2,6 @@ name: Torstein Visual Translator - Windows preview
 on:
   push:
     branches: [torstein-visual-translator-preview-1.7]
-    paths:
-      - 'TorsteinVisualTranslator/**'
-      - '.github/workflows/publish-visual-translator.yml'
-      - 'downloads/Torstein_Visual_Translator_1.7_Windows.zip'
   workflow_dispatch:
 permissions:
   contents: read
