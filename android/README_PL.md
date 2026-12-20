@@ -1,3 +1,33 @@
+# Turbo – szybsze tłumaczenie mowy
+
+W Ustawieniach wybierz fragment **1,5 s – TURBO** (domyślny) lub **2 s – szybko**.
+AUTO i rozmowa dwukierunkowa kończą krótką frazę po ok. 350 ms ciszy, a limit
+długości wynosi 1,5/2 s zamiast dawnego minimum 4 s. Na urządzeniach z co najmniej
+czterema rdzeniami rozpoznawanie języków AUTO jest równoległe w Turbo.
+Nadal dostępne są ustawienia 4/6/8 s dla dłuższych wypowiedzi.
+Szybki lektor używa bezpośredniej syntezy zamiast zapisu WAV, ale wtedy głośność
+jest ograniczona do 100%; tryb wzmocnienia 100–300% pozostaje przy wyłączonej opcji
+Szybki lektor. Suwak tempa jest niezależny. Opcja Słuchawki pozwala tłumaczyć
+w trakcie czytania, z mikrofonu wyłącznie w słuchawkach, aby uniknąć sprzężenia.
+Krótsze frazy mogą obniżyć dokładność. Czasy są docelowymi granicami segmentu,
+nie gwarantowanym całkowitym opóźnieniem tłumaczenia.
+
+# LiveLingo Mobile 1.9 – tryb tylko offline
+
+W nowej karcie **Modele offline** kliknij **Przygotuj offline EN ↔ PL**.
+Jednorazowo pobierane są lokalne modele Vosk (mowa) i ML Kit (tłumaczenie).
+Po pobraniu aplikacja sprawdza obydwa kierunki i włącza **Tylko offline**.
+**Sprawdź lokalne tłumaczenie EN ↔ PL** pozwala przeprowadzić test także w trybie samolotowym.
+Tryb ścisły blokuje automatyczne pobieranie modeli przy uruchamianiu tłumacza mowy,
+OCR ekranu, zdjęć/PDF i plików napisów. Brakujący model zgłasza błąd zamiast pobierać go
+w tle. Dla innych języków użyj dotychczasowych przycisków pobierania lub przycisku
+**Pobierz modele tekstu** w narzędziach OCR i napisów. Przy AUTO przygotowanie modeli
+tekstu pobiera EN/PL i język docelowy; pozostałe języki trzeba przygotować osobno.
+ML Kit wykonuje tłumaczenie na telefonie po pobraniu pakietów, nie jest to nowy
+autorsko wytrenowany model. Synteza wymaga głosów offline Androida.
+Nowa testowa aplikacja instaluje się obok starszej, ma osobny magazyn danych:
+należy przygotować jej modele na nowo.
+
 # LiveLingo 1.6 – Tłumacz rozmowy bez powtarzania (Android)
 
 Natywna aplikacja Android (Java), która rozpoznaje mowę lokalnie i wyświetla tłumaczone napisy jako pływającą nakładkę. Domyślnie: automatyczne wykrywanie angielskiego i polskiego → polski.

@@ -49,7 +49,7 @@ public final class ScreenOcrService extends Service {
             if(Session.active||TorsteinOcrActivity.busy)throw new IllegalStateException("Najpierw zatrzymaj tłumaczenie mowy lub Torstein OCR.");
             interval=i.getIntExtra("interval",850);left=i.getIntExtra("left",0);right=i.getIntExtra("right",100);top=i.getIntExtra("top",68);bottom=i.getIntExtra("bottom",100);
             read=i.getBooleanExtra("read",false);overlayRequested=i.getBooleanExtra("overlay",true);target=i.getStringExtra("target");String source=i.getStringExtra("source");
-            recognizer=OcrScripts.create(i.getIntExtra("ocrScript",0));translator=new TextTranslator(source,target);work=Executors.newSingleThreadExecutor();
+            recognizer=OcrScripts.create(i.getIntExtra("ocrScript",0));translator=new TextTranslator(source,target,Models.offlineOnly(this));work=Executors.newSingleThreadExecutor();
             if(read)speaker=SpeechOutput.get(this);
             captureThread=new HandlerThread("LiveLingo-screen");captureThread.start();captureHandler=new Handler(captureThread.getLooper());
             MediaProjectionManager manager=getSystemService(MediaProjectionManager.class);Intent token=i.getParcelableExtra("projection");projection=manager.getMediaProjection(i.getIntExtra("result",Activity.RESULT_CANCELED),token);
@@ -62,7 +62,7 @@ public final class ScreenOcrService extends Service {
             reader=createReader(metrics.widthPixels,metrics.heightPixels);
             display=projection.createVirtualDisplay("LiveLingo OCR",metrics.widthPixels,metrics.heightPixels,metrics.densityDpi,DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,reader.getSurface(),null,captureHandler);
             if(overlayRequested){if(Settings.canDrawOverlays(this))showOverlay();else status="Brak nakładki. Użyj PiP lub podglądu w aplikacji.";}
-            status="OCR aktywne. Otwórz film lub grę. Pierwsze tłumaczenie może pobrać model.";
+            status=Models.offlineOnly(this)?"OCR offline. Używa wyłącznie pobranych modeli.":"OCR aktywne. Otwórz film lub grę. Pierwsze tłumaczenie może pobrać model.";
         }catch(Exception e){finish("OCR: "+e.getMessage());}return START_NOT_STICKY;
     }
     private ImageReader createReader(int w,int h){

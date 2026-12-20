@@ -55,7 +55,7 @@ public final class TorsteinOcrActivity extends Activity {
         label(sources,"PDF: od strony / liczba stron (maks. 20)");LinearLayout nums=new LinearLayout(this);sources.addView(nums);first=number(nums,"1");count=number(nums,"5");pdf=btn(sources,"Otwórz dokument PDF",()->pick("application/pdf",PDF));
         screen=btn(sources,"OCR na żywo • ekran, PiP, nakładka, SRT",()->startActivity(new Intent(this,SubtitleToolsActivity.class).putExtra("ocrScript",script.getSelectedItemPosition())));
         stop=btn(sources,"Anuluj bieżącą operację",()->{cancelled=true;Thread t=taskThread;if(t!=null)t.interrupt();status.setText("Anulowanie…");});
-        LinearLayout editors=card(body);label(editors,"Rozpoznany tekst (możesz także wkleić)");original=editor(editors,"Tekst OCR");translate=btn(editors,"Przetłumacz tekst",this::translateText);
+        LinearLayout editors=card(body);label(editors,"Rozpoznany tekst (możesz także wkleić)");original=editor(editors,"Tekst OCR");translate=btn(editors,"Przetłumacz tekst",this::translateText);btn(editors,"Pobierz modele tekstu",this::prepareTextModels);
         label(editors,"Tłumaczenie");translated=editor(editors,"Wynik tłumaczenia");btn(editors,"Czytaj wynik",this::read);btn(editors,"Wycisz lektora",()->{if(openedVoice)SpeechOutput.get(this).stop();});btn(editors,"Kopiuj wynik",()->{String s=display();if(!s.isEmpty()){getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Torstein OCR",s));status.setText("Skopiowano.");}});
         btn(editors,"Zapisz TXT",()->save("txt"));btn(editors,"Zapisz CSV (oryginał + tłumaczenie)",()->save("csv"));clear=btn(editors,"Wyczyść",()->{original.setText("");translated.setText("");documentName="";});
         status=text("Gotowy",14,ACCENT);body.addView(status);btn(body,"Wróć do LiveLingo",this::finish);
@@ -150,10 +150,17 @@ public final class TorsteinOcrActivity extends Activity {
         if(photo){cameraFile=null;cameraUri=null;cameraPending=false;}
     }
     private static String message(Exception e){return e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();}
+    private void prepareTextModels(){
+        if(!idle())return;final String s=source(),t=target();
+        new AlertDialog.Builder(this).setTitle("Modele tekstu").setMessage("Pobrać modele wybranych języków do pracy offline?").setNegativeButton("Anuluj",null).setPositiveButton("Pobierz",(d,w)->{
+            begin();status.setText("Pobieram modele…");
+            worker.submit(()->{taskThread=Thread.currentThread();try{Models.prepareText(s,t);check();done("Modele tekstu gotowe.",null,null,false);}catch(Exception e){done("Modele: "+message(e),null,null,false);}finally{taskThread=null;busy=false;}});
+        }).show();
+    }
     private void translateText(){
         if(!idle())return;final String raw=original.getText().toString().trim(),source=source(),target=target();if(raw.isEmpty()){status.setText("Najpierw wpisz lub odczytaj tekst.");return;}
         begin();status.setText("Tłumaczę / przygotowuję modele…");
-        worker.submit(()->{taskThread=Thread.currentThread();try(TextTranslator t=new TextTranslator(source,target)){check();String result=t.translate(raw);check();done("Tłumaczenie gotowe.",null,result,false);}catch(Exception e){done("Tłumaczenie: "+message(e),null,null,false);}finally{taskThread=null;busy=false;}});
+        worker.submit(()->{taskThread=Thread.currentThread();try(TextTranslator t=new TextTranslator(source,target,Models.offlineOnly(this))){check();String result=t.translate(raw);check();done("Tłumaczenie gotowe.",null,result,false);}catch(Exception e){done("Tłumaczenie: "+message(e),null,null,false);}finally{taskThread=null;busy=false;}});
     }
     private void read(){if(!idle())return;boolean has=!translated.getText().toString().trim().isEmpty();String lang=has?target():source();if("auto".equals(lang)){status.setText("Wybierz język oryginału, aby go odczytać.");return;}String s=display();if(!s.isEmpty()){openedVoice=true;SpeechOutput.get(this).readNow(s,lang);}}
     private void save(String ext){

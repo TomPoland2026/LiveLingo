@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import queue
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -21,8 +22,10 @@ def powershell():
 def command(script):
     return [powershell(),"-NoLogo","-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",str(ROOT/script)]
 
-def launch_full_tool():
-    return subprocess.Popen(command("TorsteinOCR.ps1"),creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+def launch_full_tool(offline=False):
+    args=command("TorsteinOCR.ps1")
+    if offline:args.extend(["-OfflinePython",sys.executable])
+    return subprocess.Popen(args,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
 
 class NativeEngine:
     def __init__(self,language, cancel=None,timeout=50):

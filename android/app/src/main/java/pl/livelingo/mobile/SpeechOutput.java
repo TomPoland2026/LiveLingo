@@ -16,9 +16,9 @@ final class SpeechOutput {
     private TextToSpeech tts;private boolean ready,initializing;private long sequence;
     private volatile String currentId;private final SpeechSequence.Queue queue=new SpeechSequence.Queue();private SpeechSequence activePhrase;private volatile boolean pendingConversationVoice;private File currentWave;private boolean directFallback;
     private volatile Playback player;private String voiceWarning="";
-    volatile boolean automatic;volatile boolean translationOnly;volatile float rate,volume;volatile String status="Odczyt wyłączony";private volatile boolean speaking;private volatile long microphoneGuardUntil;
+    volatile boolean automatic;volatile boolean fastVoice;volatile boolean translationOnly;volatile float rate,volume;volatile String status="Odczyt wyłączony";private volatile boolean speaking;private volatile long microphoneGuardUntil;
     private SpeechOutput(Context ctx){
-        context=ctx;preferences=ctx.getSharedPreferences("voice",Context.MODE_PRIVATE);automatic=preferences.getBoolean("enabled",false);translationOnly=preferences.getBoolean("conversation_translation_only_v16",true);rate=preferences.getFloat("rate",1f);
+        context=ctx;preferences=ctx.getSharedPreferences("voice",Context.MODE_PRIVATE);automatic=preferences.getBoolean("enabled",false);fastVoice=preferences.getBoolean("fastVoice",false);translationOnly=preferences.getBoolean("conversation_translation_only_v16",true);rate=preferences.getFloat("rate",1f);
         float previous=preferences.getFloat("volume",1f);
         // Keep intentional attenuation/mute. Upgrade the old maximum to a moderate boost.
         if(!preferences.getBoolean("boost_v12",false)){volume=VoiceWave.clampVolume(previous>=0.99f?1.5f:previous);preferences.edit().putFloat("volume",volume).putBoolean("boost_v12",true).apply();}
@@ -36,6 +36,7 @@ final class SpeechOutput {
             else if(!automatic&&!speaking)status="Odczyt automatyczny wyłączony";});
     }
     void autoSpeak(String text,String language){if(!automatic||text==null||text.trim().isEmpty())return;main.post(()->{if(!automatic||!Session.active||!language.equals(Session.activeTarget)||Session.switching)return;enqueue(new SpeechSequence(text,language,true),false);});}
+    void configureFastVoice(boolean enabled){fastVoice=enabled;preferences.edit().putBoolean("fastVoice",enabled).apply();}
     void configureConversationReading(boolean onlyTranslation){
         translationOnly=onlyTranslation;
         preferences.edit().putBoolean("conversation_translation_only_v16",onlyTranslation).apply();
@@ -93,6 +94,7 @@ final class SpeechOutput {
             tts.setSpeechRate(rate);String text=phrase.text;if(text.length()>TextToSpeech.getMaxSpeechInputLength())text=text.substring(0,TextToSpeech.getMaxSpeechInputLength());
             activePhrase=phrase.withText(text);String id="livelingo-"+(++sequence);currentId=id;speaking=true;directFallback=false;status="Przygotowywanie głosu: "+Languages.label(phrase.language)+"…";
             if(volume==0f){complete(id,false);return;}
+            if(fastVoice){fallback(id);return;}
             try{
                 currentWave=File.createTempFile("livelingo-voice-",".wav",context.getCacheDir());Bundle params=new Bundle();params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,1f);
                 if(tts.synthesizeToFile(text,params,currentWave,id)!=TextToSpeech.SUCCESS){fallback(id);return;}
@@ -109,14 +111,14 @@ final class SpeechOutput {
         Playback p=player;player=null;if(p!=null)p.cancel();discardWave();
         try{
             String id="livelingo-fallback-"+(++sequence);currentId=id;directFallback=true;tts.stop();Bundle params=new Bundle();params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,Math.min(1f,volume));params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM,AudioManager.STREAM_MUSIC);
-            status="Odczyt standardowy — silnik nie obsługuje wzmocnienia";
+            status=fastVoice?"Szybki lektor • bez pliku audio":"Odczyt standardowy — silnik nie obsługuje wzmocnienia";
             if(tts.speak(activePhrase.text,TextToSpeech.QUEUE_FLUSH,params,id)!=TextToSpeech.SUCCESS){complete(id,true);return;}
             main.postDelayed(()->{if(id.equals(currentId)){tts.stop();complete(id,true);}},60000);
         }catch(Exception e){complete(currentId,true);}
     }
     private void complete(String id,boolean error){
         if(id==null||!id.equals(currentId))return;boolean fallbackUsed=directFallback;currentId=null;activePhrase=null;player=null;directFallback=false;discardWave();
-        speaking=false;microphoneGuardUntil=SystemClock.elapsedRealtime()+350;status=error?"Błąd odczytywania głosu":fallbackUsed?"Odczyt standardowy — bez wzmocnienia":"Głos gotowy";playNext();
+        speaking=false;microphoneGuardUntil=SystemClock.elapsedRealtime()+350;status=error?"Błąd odczytywania głosu":fallbackUsed?(fastVoice?"Szybki lektor gotowy":"Odczyt standardowy — bez wzmocnienia"):"Głos gotowy";playNext();
     }
 
     /** Stream small PCM frames; live slider changes affect the next buffered frame. */

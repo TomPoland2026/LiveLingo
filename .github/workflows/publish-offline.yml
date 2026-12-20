@@ -1,0 +1,111 @@
+name: LiveLingo Offline (Windows and Android)
+on:
+  push:
+    branches: [livelingo-offline-preview-1.9]
+    paths:
+      - 'windows/**'
+      - 'android/**'
+      - '.github/workflows/publish-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Verify the previous functionality and both native OCR engines
+        working-directory: windows
+        run: |
+          python -m venv .ocr-test
+          .\.ocr-test\Scripts\python.exe -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.ocr-test\Scripts\python.exe tests/ocr_integration.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.ocr-test\Scripts\python.exe tests/torstein_integration.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -STA -ExecutionPolicy Bypass -File torstein/tests/Smoke.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Real local EN-PL neural model and strict no-network inference
+        timeout-minutes: 10
+        working-directory: windows
+        run: |
+          .\.ocr-test\Scripts\python.exe -m pip install -r requirements.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.ocr-test\Scripts\python.exe tests/offline_integration.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile and run existing Android regression tests plus OCR history
+        working-directory: android
+        shell: bash
+        run: |
+          mkdir -p /tmp/livelingo-tests
+          J=app/src/main/java/pl/livelingo/mobile
+          SDK="$ANDROID_HOME/platforms/android-35/android.jar"
+          javac -encoding UTF-8 -cp "$SDK" -d /tmp/livelingo-tests "$J"/{AutoLanguage,ConversationPair,Languages,OverlayPlacement,Session,SpeechSequence,VoiceWave,SubtitleDocument,OcrHistory,OfflinePolicy,FastTiming}.java tests/*.java
+          for T in AutoLanguageTests ConversationTests LanguageTests OverlayPlacementTests TranslationOnlyTests VoiceWaveTests SubtitleDocumentTests OcrHistoryTests OfflinePolicyTests FastTimingTests; do
+            java -cp "/tmp/livelingo-tests:$SDK" pl.livelingo.mobile.$T
+          done
+      - name: Build separate APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug -PofflinePreview
+      - name: Verify signature and package identity
+        run: |
+          mkdir -p downloads
+          cp android/app/build/outputs/apk/debug/app-debug.apk downloads/LiveLingo_Mobile_1.9.0_Offline.apk
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs downloads/LiveLingo_Mobile_1.9.0_Offline.apk
+          AAPT=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
+          "$AAPT" dump badging downloads/LiveLingo_Mobile_1.9.0_Offline.apk | grep "^package: name='pl.livelingo.auto14.offline'"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-android-apk
+          path: downloads/LiveLingo_Mobile_1.9.0_Offline.apk
+          compression-level: 0
+          retention-days: 7
+  publish:
+    needs: [windows,android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: offline-android-apk
+          path: downloads
+      - name: Publish preview only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p downloads
+          (cd windows && zip -qr ../downloads/LiveLingo_Windows_1.3_Offline.zip . -x '*/__pycache__/*' '*.pyc' '.ocr-test/*')
+          (cd android && zip -qr ../downloads/LiveLingo_Mobile_1.9.0_Android_Studio.zip . -x '*/build/*' '.gradle/*')
+          cd downloads
+          unzip -tq LiveLingo_Windows_1.3_Offline.zip
+          unzip -tq LiveLingo_Mobile_1.9.0_Android_Studio.zip
+          sha256sum LiveLingo_Windows_1.3_Offline.zip LiveLingo_Mobile_1.9.0_Offline.apk LiveLingo_Mobile_1.9.0_Android_Studio.zip > SHA256SUMS-LiveLingo-Offline.txt
+          gh release create v1.9.0-offline-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "LiveLingo Android 1.9.0 / Windows 1.3 — Offline (preview)" --notes "Windows: niezależne lokalne modele Argos EN-PL, Whisper, offline dla mowy, OCR, tekstu i napisów. Android: lokalne Vosk i ML Kit, tryb bez automatycznego pobierania, przygotowanie i test EN-PL. Turbo: 1,5 s na Androidzie, 2,4 s na PC, równoległe etapy, szybszy lektor i opcjonalny ciągły nasłuch w słuchawkach. Wszystkie wcześniejsze funkcje i wydania zachowane. APK testowy instaluje się obok poprzedniej wersji. Model i lektor wymagają jednorazowego przygotowania." LiveLingo_Windows_1.3_Offline.zip LiveLingo_Mobile_1.9.0_Offline.apk LiveLingo_Mobile_1.9.0_Android_Studio.zip SHA256SUMS-LiveLingo-Offline.txt

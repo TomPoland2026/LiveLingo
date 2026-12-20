@@ -9,9 +9,9 @@ import java.util.concurrent.TimeUnit;
 
 /** Independent text translation using the existing local ML Kit models, without Vosk. */
 final class TextTranslator implements AutoCloseable {
-    private final String source,target;private LanguageIdentifier identifier;
+    private final String source,target;private final boolean strict;private LanguageIdentifier identifier;
     private final LinkedHashMap<String,Translator> translators=new LinkedHashMap<>();
-    TextTranslator(String source,String target){this.source=source;this.target=target;}
+    TextTranslator(String source,String target,boolean strict){this.source=source;this.target=target;this.strict=strict;}
     String translate(String text)throws Exception{
         String src=source;
         if("auto".equals(src)){
@@ -23,8 +23,8 @@ final class TextTranslator implements AutoCloseable {
         Translator t=translators.get(src);
         if(t==null){
             if(translators.size()>=4){String oldest=translators.keySet().iterator().next();translators.remove(oldest).close();}
-            t=Models.translator(src,target);
-            try{Tasks.await(t.downloadModelIfNeeded(new DownloadConditions.Builder().build()),15,TimeUnit.MINUTES);translators.put(src,t);}catch(Exception e){t.close();throw e;}
+            t=Models.openTranslator(src,target,strict,900);
+            translators.put(src,t);
         }
         // Split overly large TXT lines, but keep the caller's subtitle structure.
         StringBuilder result=new StringBuilder();int start=0;

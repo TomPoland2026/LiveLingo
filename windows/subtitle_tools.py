@@ -4,7 +4,9 @@ import os, threading, tempfile
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
-from common import BG, FG, MUTED, ACCENT, LANGUAGES, translate, http_session, worker, Speaker
+from common import BG, FG, MUTED, ACCENT, LANGUAGES, http_session, worker, Speaker
+from offline_translation import ONLINE,OFFLINE
+from contextlib import nullcontext
 from subtitle_files import translate_document, read_subtitle
 import ocr_runtime
 import torstein_bridge
@@ -48,7 +50,7 @@ class SubtitleTools:
         self.file_label=tk.StringVar(value="Nie wybrano pliku");ttk.Label(file,textvariable=self.file_label,wraplength=550).pack(anchor="w")
         ttk.Button(file,text="Otwórz SRT / VTT / ASS / SSA / TXT",command=self.pick_file).pack(fill="x",pady=8)
         ttk.Button(file,text="Przetłumacz i zapisz kopię",style="Accent.TButton",command=self.start_file).pack(fill="x",pady=6)
-        ttk.Label(file,text="Zachowuje czasy, numerację, ustawienia i tagi. Tekst wysyłany jest do dotychczasowej usługi tłumaczeniowej; plik oryginalny nie jest zmieniany.",style="Muted.TLabel",wraplength=550).pack(anchor="w",pady=10)
+        ttk.Label(file,text="Zachowuje czasy, numerację, ustawienia i tagi. Korzysta z trybu tłumaczenia wybranego w głównym oknie. Plik oryginalny nie jest zmieniany.",style="Muted.TLabel",wraplength=550).pack(anchor="w",pady=10)
         self.status=tk.StringVar(value="Gotowy");ttk.Label(panel,textvariable=self.status,wraplength=640).pack(fill="x",pady=5)
         self.progress=ttk.Progressbar(panel,maximum=100);self.progress.pack(fill="x")
         ttk.Button(panel,text="Zatrzymaj / anuluj",command=self.stop).pack(fill="x",pady=(7,0))
@@ -60,10 +62,10 @@ class SubtitleTools:
         try:os.startfile("ms-settings:regionlanguage")
         except Exception as e:self.msg(str(e))
     def open_torstein(self):
-        if self.busy() or self.app.session or self.app.speaking:
+        if self.busy() or self.app.session or self.app.speaking or self.app.preparing:
             messagebox.showwarning("Torstein OCR","Zakończ poprzednią operację lub tłumaczenie mowy.",parent=self.window);return
         try:
-            self.torstein_process=torstein_bridge.launch_full_tool()
+            self.torstein_process=torstein_bridge.launch_full_tool(offline=self.app.config()["translation_mode"]==OFFLINE)
             self.msg("Torstein OCR otwarty. Zamknij jego okno przed ponownym uruchomieniem tłumacza mowy.")
         except Exception as e:messagebox.showerror("Torstein OCR",str(e),parent=self.window)
     def native_language(self):
@@ -81,6 +83,8 @@ class SubtitleTools:
             if not native and ocr_runtime.ready(language):return True
         except Exception as e:
             self.msg("OCR: "+str(e));return False
+        if self.app.config()["translation_mode"]==OFFLINE:
+            self.msg("Brak lokalnych składników OCR. Uruchom SETUP_OCR.bat przy połączeniu z Internetem, następnie wróć do trybu offline.");return False
         if native and not self.capture_consent:
             if not messagebox.askyesno("Przygotowanie przechwytywania",
                 "Torstein OCR jest wbudowany w Windows. LiveLingo pobierze tylko bibliotekę Pillow do zaznaczania ekranu. Czy kontynuować?",parent=self.window):
@@ -148,9 +152,13 @@ class SubtitleTools:
         p=filedialog.askopenfilename(parent=self.window,filetypes=[("Napisy","*.srt *.vtt *.ass *.ssa *.txt"),("Wszystkie","*.*")])
         if p:self.selected_file=Path(p);self.file_label.set(self.selected_file.name)
     def start_file(self):
-        if self.busy():return
+        if self.busy() or self.app.preparing:return
         if not self.selected_file:messagebox.showwarning("Napisy","Wybierz plik.",parent=self.window);return
         src,dst=code(self.src.get()),code(self.dst.get());p=self.selected_file
+        mode=self.app.config()["translation_mode"]
+        if mode==OFFLINE:
+            try:self.app.translation.require(src,dst)
+            except Exception as e:self.msg(str(e));return
         save=filedialog.asksaveasfilename(parent=self.window,initialfile=p.stem+"_"+dst+p.suffix,defaultextension=p.suffix,filetypes=[("Napisy","*"+p.suffix)])
         if not save:return
         out=Path(save)
@@ -158,8 +166,8 @@ class SubtitleTools:
         token=self.job=threading.Event();self.progress["value"]=0
         def run():
             try:
-                with http_session() as session:
-                    result=translate_document(read_subtitle(p),p.suffix,lambda s:translate(s,src,dst,session),token.is_set,lambda i,n:self.post(self.set_progress,token,i,n))
+                with (http_session() if mode==ONLINE else nullcontext()) as session:
+                    result=translate_document(read_subtitle(p),p.suffix,lambda s:self.app.translation.translate(s,src,dst,mode,token,session),token.is_set,lambda i,n:self.post(self.set_progress,token,i,n))
                 if token.is_set():raise InterruptedError("Anulowano")
                 with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",newline="",dir=out.parent,delete=False) as f:f.write(result);tmp=Path(f.name)
                 try:os.replace(tmp,out)
@@ -177,9 +185,13 @@ class SubtitleTools:
             w.update_idletasks();hwnd=ctypes.windll.user32.GetParent(w.winfo_id());ctypes.windll.user32.SetWindowDisplayAffinity(hwnd,0x11)
         except Exception:pass
     def start_ocr(self):
-        if self.busy():return
+        if self.busy() or self.app.preparing:return
         if self.app.session or self.app.speaking:messagebox.showwarning("OCR","Najpierw zatrzymaj tłumaczenie mowy.",parent=self.window);return
         if not self.region:messagebox.showwarning("OCR","Zaznacz obszar ekranu.",parent=self.window);return
+        mode=self.app.config()["translation_mode"]
+        if mode==OFFLINE:
+            try:self.app.translation.require(code(self.src.get()),code(self.dst.get()))
+            except Exception as e:self.msg(str(e));return
         language=self._ocr_language()
         if not self.prepare_ocr(language,self.start_ocr):return
         try:
@@ -192,7 +204,7 @@ class SubtitleTools:
             last="";cache={};blank=0
             try:
                 selected=torstein_bridge.NativeEngine(native_language,token) if native else ocr_runtime.OcrEngine(language)
-                with selected as engine, http_session() as session:
+                with selected as engine, (http_session() if mode==ONLINE else nullcontext()) as session:
                     while not token.is_set():
                         img=self.capture_image(token,region)
                         if img is None:break
@@ -208,7 +220,7 @@ class SubtitleTools:
                             if raw!=last:
                                 if raw not in cache:
                                     if len(cache)>200:cache.clear()
-                                    cache[raw]=translate(raw,src,dst,session)
+                                    cache[raw]=self.app.translation.translate(raw,src,dst,mode,token,session)
                                 if token.is_set():break
                                 self.post(self.update_caption,token,cache[raw],read,dst);last=raw
                         token.wait(interval)

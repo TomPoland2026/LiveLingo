@@ -40,6 +40,8 @@ public final class SubtitleToolsActivity extends Activity {
         normal=vertical();root.addView(normal,new LinearLayout.LayoutParams(-1,-1));ScrollView scroll=new ScrollView(this);normal.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));LinearLayout body=vertical();body.setPadding(dp(14),dp(8),dp(14),dp(18));scroll.addView(body);
         body.addView(text("LiveLingo • Napisy",27,ACCENT));label(body,"Nowe tryby nie zmieniają tłumacza mowy.");gap(body);
         LinearLayout langs=card(body);label(langs,"Język tekstu");String[] names=new String[Languages.TARGET_LABELS.length+1];names[0]="Wykryj automatycznie";System.arraycopy(Languages.TARGET_LABELS,0,names,1,Languages.TARGET_LABELS.length);src=select(langs,names,2);label(langs,"Tłumacz na");dst=select(langs,Languages.TARGET_LABELS,0);
+        label(langs,Models.offlineOnly(this)?"Tryb tylko offline • pobierz modele przed użyciem.":"Tłumaczenie lokalne • brakujący model może zostać pobrany.");
+        btn(langs,"Pobierz modele tekstu dla wybranych języków",this::prepareTextModels);
         LinearLayout ocr=card(body);ocr.addView(text("1. Napisy z ekranu (OCR)",20,ACCENT));label(ocr,"Lokalne rozpoznawanie tekstu. Wybierz alfabet Torstein OCR oraz obszar w procentach przechwytywanego obrazu.");ocrScript=select(ocr,OcrScripts.LABELS,Math.max(0,Math.min(OcrScripts.LABELS.length-1,getIntent().getIntExtra("ocrScript",0))));region=select(ocr,new String[]{"Dolna 1/3 (napisy filmu)","Środek ekranu","Cały ekran","Własny obszar (%)"},0);
         LinearLayout ranges=vertical();label(ranges,"Lewo / góra / prawo / dół (0–100%)");LinearLayout row=new LinearLayout(this);ranges.addView(row);l=percent(row,"L",0);t=percent(row,"G",68);r=percent(row,"P",100);b=percent(row,"D",100);ocr.addView(ranges);ranges.setVisibility(View.GONE);
         region.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int x,long id){ranges.setVisibility(x==3?View.VISIBLE:View.GONE);}public void onNothingSelected(AdapterView<?> p){}});
@@ -53,7 +55,7 @@ public final class SubtitleToolsActivity extends Activity {
         btn(ocr,"Torstein OCR – zdjęcia i PDF",()->startActivity(new Intent(this,TorsteinOcrActivity.class)));
         monitor=text("Oczekiwanie na tekst…",20,FG);monitor.setTextIsSelectable(true);ocr.addView(monitor);
         status=text("Gotowy",13,ACCENT);ocr.addView(status);
-        LinearLayout files=card(body);files.addView(text("2. Tłumaczenie pliku napisów",20,ACCENT));label(files,"SRT, VTT, ASS, SSA, TXT. Zachowuje czasy i format. Pierwsze użycie może pobrać model.");
+        LinearLayout files=card(body);files.addView(text("2. Tłumaczenie pliku napisów",20,ACCENT));label(files,"SRT, VTT, ASS, SSA, TXT. Zachowuje czasy i format. W trybie tylko offline wymagane są wcześniej pobrane modele.");
         fileName=text("Nie wybrano pliku",14,FG);files.addView(fileName);btn(files,"Wybierz plik",this::pickFile);btn(files,"Przetłumacz i zapisz kopię",this::startFile);btn(files,"Anuluj tłumaczenie pliku",()->{cancelFile=true;if(fileThread!=null)fileThread.interrupt();progressText.setText("Anulowanie…");});
         progressText=text("Gotowy",14,ACCENT);files.addView(progressText);btn(body,"Wróć do tłumacza mowy",this::finish);
         pip=vertical();pip.setGravity(Gravity.CENTER);pip.setPadding(dp(8),dp(5),dp(8),dp(5));pip.addView(text("LiveLingo • OCR",12,ACCENT));pipText=text("Oczekiwanie na tekst…",22,FG);pipText.setGravity(Gravity.CENTER);pipText.setMaxLines(5);pipText.setAutoSizeTextTypeUniformWithConfiguration(10,24,1,android.util.TypedValue.COMPLEX_UNIT_SP);pip.addView(pipText,new LinearLayout.LayoutParams(-1,0,1));pip.setVisibility(View.GONE);root.addView(pip,new LinearLayout.LayoutParams(-1,-1));ui.post(refresh);
@@ -61,6 +63,14 @@ public final class SubtitleToolsActivity extends Activity {
     private final Runnable refresh=new Runnable(){public void run(){String s=ScreenOcrService.translated;monitor.setText(s.isEmpty()?"Oczekiwanie na tekst…":s);pipText.setText(s.isEmpty()?"Oczekiwanie na tekst…":s);status.setText(ScreenOcrService.status+(ScreenOcrService.original.isEmpty()?"":"\nOryginał: "+ScreenOcrService.original));ui.postDelayed(this,300);}};
     private String source(){int p=src.getSelectedItemPosition();return p==0?"auto":Languages.TARGET_CODES[p-1];}
     private String target(){return Languages.TARGET_CODES[dst.getSelectedItemPosition()];}
+    private void prepareTextModels(){
+        if(working||ScreenOcrService.active||ScreenOcrService.launching||Session.active||Session.preparing||TorsteinOcrActivity.busy)return;
+        final String s=source(),t=target();
+        new AlertDialog.Builder(this).setTitle("Modele tekstu").setMessage("Pobierz lokalne modele dla wybranych języków? AUTO przygotuje EN i PL oraz język docelowy.").setNegativeButton("Anuluj",null).setPositiveButton("Pobierz",(d,w)->{
+            working=true;progressText.setText("Pobieranie modeli…");
+            task=worker.submit(()->{String msg;try{Models.prepareText(s,t);msg="Modele tekstu gotowe.";}catch(Exception e){msg="Modele: "+e.getMessage();}final String result=msg;ui.post(()->{working=false;progressText.setText(result);});});
+        }).show();
+    }
     private void startProjection(){
         if(ScreenOcrService.active||ScreenOcrService.launching)return;
         if(Session.active||Session.preparing||TorsteinOcrActivity.busy){new AlertDialog.Builder(this).setMessage("Najpierw zatrzymaj tłumaczenie mowy lub Torstein OCR.").setPositiveButton("OK",null).show();return;}
@@ -88,7 +98,7 @@ public final class SubtitleToolsActivity extends Activity {
         final Uri uri=input;final String file=name,ext=extension(file),source=source(),target=target();if(!SubtitleDocument.supported(ext)){progressText.setText("Nieobsługiwany format.");return;}
         if(Session.active||Session.preparing){progressText.setText("Najpierw zatrzymaj tłumacza mowy.");return;}
         cancelFile=false;working=true;progressText.setText("Odczytuję plik / przygotowuję modele…");
-        task=worker.submit(()->{fileThread=Thread.currentThread();try(TextTranslator tr=new TextTranslator(source,target)){
+        task=worker.submit(()->{fileThread=Thread.currentThread();try(TextTranslator tr=new TextTranslator(source,target,Models.offlineOnly(this))){
             ByteArrayOutputStream data=new ByteArrayOutputStream();try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Nie można otworzyć pliku.");byte[] buffer=new byte[32768];int n;while((n=in.read(buffer))!=-1){if(cancelFile)throw new InterruptedException("Anulowano");data.write(buffer,0,n);if(data.size()>8*1024*1024)throw new IOException("Maksymalnie 8 MB.");}}
             byte[] bytes=data.toByteArray();String raw;
             if(bytes.length>=2&&((bytes[0]&255)==255&&(bytes[1]&255)==254||(bytes[0]&255)==254&&(bytes[1]&255)==255))raw=new String(bytes,StandardCharsets.UTF_16);

@@ -1,3 +1,36 @@
+TURBO – SZYBSZY TŁUMACZ MOWY
+=============================
+Profil Turbo rozpoznaje maksymalnie 2,4-sekundowe fragmenty (przerwy ok. 0,3 s).
+Przechwytywanie, rozpoznawanie i tłumaczenie działają niezależnie. Wybierz model
+Whisper tiny dla szybkości albo base/small dla jakości. Przy bardzo dużym
+przeciążeniu program pomija najstarsze oczekujące fragmenty audio i informuje o tym;
+tekst już rozpoznany zachowuje w historii, nawet jeśli tłumaczenie nie nadąża.
+Profil Klasyczny zachowuje poprzednie dłuższe fragmenty.
+Tempo lektora ustawisz osobno (do 260 słów/min). W trybie mikrofonu opcja
+Słuchawki pozwala nasłuchiwać podczas lektora, ale wymaga odizolowania jego głosu.
+Przy dźwięku komputera (WASAPI) włączony lektor nadal wymaga pauzy, by nie tłumaczyć
+własnej mowy; dla nieprzerwanego filmu wyłącz lektora i korzystaj z napisów.
+Krótsze frazy mogą zmniejszyć dokładność rozpoznawania — nie jest to gwarancja
+natychmiastowego tłumaczenia na każdym komputerze.
+
+LIVE LINGO 1.3 – TRYB OFFLINE
+=============================
+Wybierz Silnik tłumaczenia → Tylko offline (EN ↔ PL).
+Kliknij Przygotuj modele offline. Po jednorazowym pobraniu/zweryfikowaniu modelu
+Whisper (rozpoznawanie mowy) oraz obu lokalnych modeli Argos (ok. 139 MB)
+możesz odłączyć Internet. Te same pliki Argos są współdzielone z Torstein
+Visual Translator, jeżeli są już zainstalowane. Model działa na CPU (int8).
+Nie trenujemy nowych wag; wykorzystujemy gotowe modele neuronalne open source.
+Offline obejmuje mowę, tekst wpisany, OCR ekranu, pliki SRT/VTT/ASS/SSA/TXT oraz
+Torstein OCR uruchomiony z panelu. Program nie wywołuje internetowego tłumacza,
+nie pobiera brakujących modeli podczas pracy i zachowuje oryginalny tekst przy błędzie.
+Wciąż można wybrać Online (wszystkie języki). W trybie offline wybierz EN i PL;
+AUTO w rozmowie może nie obsłużyć innych wykrytych języków.
+Przygotowanie opcjonalnego OCR (SETUP_OCR.bat), bibliotek i wybranego modelu Whisper
+wymaga wcześniej internetu. Lektor korzysta z lokalnych głosów Windows.
+Przycisk anulowania przygotowania zatrzymuje pobieranie Argos; pobieranie Whisper
+może dokończyć aktualną operację. Nie zamieniaj ustawień modelu w trakcie nasłuchu.
+
 LIVELINGO — Windows 1.1.1 (Auto OCR)
 ======================
 

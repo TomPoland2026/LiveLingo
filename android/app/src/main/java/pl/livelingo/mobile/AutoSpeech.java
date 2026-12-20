@@ -5,10 +5,12 @@ import org.vosk.Model;
 import org.vosk.Recognizer;
 import org.json.*;
 import java.util.*;
+import java.util.concurrent.*;
 
 /** Streams the same 16 kHz PCM into each selected offline recognizer. */
 final class AutoSpeech implements AutoCloseable {
     private final List<Track> tracks=new ArrayList<>();
+    private ExecutorService parallel;
     private static final class Track {
         final String code;final Model model;final Recognizer recognizer;
         final StringBuilder text=new StringBuilder();int words;double confidence,duration;
@@ -35,14 +37,22 @@ final class AutoSpeech implements AutoCloseable {
         void reset(){recognizer.reset();text.setLength(0);words=0;confidence=duration=0;}
         void close(){try{recognizer.close();}finally{model.close();}}
     }
-    AutoSpeech(Context context,List<String> codes)throws Exception {
+    AutoSpeech(Context context,List<String> codes,boolean turbo)throws Exception {
         try{for(String code:codes){
             Session.status="AUTO: ładowanie modelu "+Languages.label(code)+"…";
             tracks.add(new Track(context,code));
-        }}catch(Exception e){close();throw e;}
+        }if(turbo&&tracks.size()>1&&Runtime.getRuntime().availableProcessors()>=4)parallel=Executors.newFixedThreadPool(tracks.size());}catch(Exception e){close();throw e;}
     }
-    void accept(short[] pcm,int n)throws JSONException{
-        for(Track t:tracks)if(t.recognizer.acceptWaveForm(pcm,n))t.add(t.recognizer.getResult());
+    void accept(short[] pcm,int n)throws Exception{
+        if(parallel==null){
+            for(Track t:tracks)if(t.recognizer.acceptWaveForm(pcm,n))t.add(t.recognizer.getResult());
+            return;
+        }
+        // Each recognizer consumes the same immutable audio buffer. Wait for every
+        // track before reusing it or finalizing/resetting the recognizers.
+        List<Callable<Void>> jobs=new ArrayList<>();
+        for(Track t:tracks)jobs.add(()->{if(t.recognizer.acceptWaveForm(pcm,n))t.add(t.recognizer.getResult());return null;});
+        for(Future<Void> result:parallel.invokeAll(jobs))result.get();
     }
     boolean hasSpeech()throws JSONException{
         for(Track t:tracks)if(t.words>0||!new JSONObject(t.recognizer.getPartialResult()).optString("partial","").trim().isEmpty())return true;
@@ -58,5 +68,5 @@ final class AutoSpeech implements AutoCloseable {
         return AutoLanguage.choose(evidence,previous);
     }
     void reset(){for(Track t:tracks)t.reset();}
-    @Override public void close(){for(Track t:tracks)t.close();tracks.clear();}
+    @Override public void close(){if(parallel!=null){parallel.shutdown();try{parallel.awaitTermination(5,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}parallel=null;}for(Track t:tracks)t.close();tracks.clear();}
 }

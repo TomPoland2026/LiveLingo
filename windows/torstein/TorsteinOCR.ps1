@@ -1,5 +1,5 @@
 ﻿#requires -Version 5.1
-param([switch]$SmokeUI)
+param([switch]$SmokeUI,[string]$OfflinePython="")
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing,System.Speech
 try {
@@ -69,7 +69,7 @@ $langs.Controls.Add((New-Label 'Tłumacz na' 10 $muted))
 $targetCombo=New-Combo 150;foreach($n in $targets.Keys){[void]$targetCombo.Items.Add($n)};$targetCombo.SelectedIndex=0;$langs.Controls.Add($targetCombo)
 $translateButton=New-Button 'Przetłumacz' 120 -primary;$translateButton.Height=30;$langs.Controls.Add($translateButton);$layout.Controls.Add($langs,0,2)
 $opts=New-Flow 46
-$autoTranslate=[Windows.Forms.CheckBox]::new();$autoTranslate.AutoSize=$true;$autoTranslate.Text='Tłumacz podczas skanowania (Internet)';$autoTranslate.Margin=[Windows.Forms.Padding]::new(5,9,10,0)
+$autoTranslate=[Windows.Forms.CheckBox]::new();$autoTranslate.AutoSize=$true;$autoTranslate.Text=if($OfflinePython){'Tłumacz podczas skanowania (offline)'}else{'Tłumacz podczas skanowania (Internet)'};$autoTranslate.Margin=[Windows.Forms.Padding]::new(5,9,10,0)
 $opts.Controls.Add($autoTranslate)
 $autoRead=[Windows.Forms.CheckBox]::new();$autoRead.AutoSize=$true;$autoRead.Text='Czytaj wynik na głos';$autoRead.Margin=[Windows.Forms.Padding]::new(5,9,10,0);$opts.Controls.Add($autoRead)
 $opts.Controls.Add((New-Label 'Skan co (s)' 10 $muted));$interval=[Windows.Forms.NumericUpDown]::new();$interval.Minimum=1;$interval.Maximum=10;$interval.DecimalPlaces=1;$interval.Increment=0.5;$interval.Value=1.5;$interval.Width=65;$interval.BackColor=$field;$interval.ForeColor=$ink;$interval.Margin=[Windows.Forms.Padding]::new(2,5,10,0);$opts.Controls.Add($interval)
@@ -107,6 +107,7 @@ function Show-Error([string]$text){Show-Status $text;[void][Windows.Forms.Messag
 function Get-OcrLang { $languages[$languageCombo.SelectedIndex].Tag }
 function Get-TargetLang { [string]$targets[[string]$targetCombo.SelectedItem] }
 function Allow-Translation {
+    if($OfflinePython){return $true}
     if($script:consent){return $true}
     $r=[Windows.Forms.MessageBox]::Show($form,'Tłumaczenie wysyła wyłącznie rozpoznany tekst do publicznej usługi Google Translate. Obraz, PDF ani nagrania nie są wysyłane. Usługa może mieć limity. Czy kontynuować?','Tłumaczenie online','YesNo','Question')
     $script:consent=($r -eq 'Yes');return $script:consent
@@ -228,7 +229,7 @@ function Start-Task([string]$kind,[string]$path='', [switch]$Temporary,[switch]$
     if($withTranslation -and -not $script:consent){
         if(-not (Allow-Translation)){if($kind -eq 'translate'){return};$withTranslation=$false;$autoTranslate.Checked=$false}
     }
-    $req=[pscustomobject]@{Kind=$kind;Path=$path;Language=(Get-OcrLang);Target=(Get-TargetLang);Translate=$withTranslation;Text=$original.Text;InputLang=$script:sourceLang;First=[int]$pdfFrom.Value;Count=[int]$pdfCount.Value;Previous=$script:lastRaw;PreviousTranslation=$script:lastTranslated}
+    $req=[pscustomobject]@{Kind=$kind;Path=$path;Language=(Get-OcrLang);Target=(Get-TargetLang);Translate=$withTranslation;Text=$original.Text;InputLang=$script:sourceLang;First=[int]$pdfFrom.Value;Count=[int]$pdfCount.Value;Previous=$script:lastRaw;PreviousTranslation=$script:lastTranslated;OfflinePython=$OfflinePython;LocalHelper=(Join-Path (Split-Path $PSScriptRoot -Parent) 'local_translate_cli.py')}
     $ps=[PowerShell]::Create();$ps.Runspace=$script:runspace
     [void]$ps.AddScript({
         param($request)
@@ -246,7 +247,26 @@ function Start-Task([string]$kind,[string]$path='', [switch]$Temporary,[switch]$
                 try{
                     $src=($r.Language -split '-')[0]
                     if($src -eq 'zh'){$src='auto'}
-                    $translated=Convert-TorsteinText $r.Text $request.Target $src
+                    if($request.OfflinePython){
+                        $psi=[Diagnostics.ProcessStartInfo]::new()
+                        $psi.FileName=$request.OfflinePython
+                        $psi.Arguments='"'+$request.LocalHelper+'"'
+                        $psi.UseShellExecute=$false;$psi.CreateNoWindow=$true
+                        $psi.RedirectStandardInput=$true;$psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
+                        $proc=[Diagnostics.Process]::Start($psi)
+                        try{
+                            $stdout=$proc.StandardOutput.ReadToEndAsync();$stderr=$proc.StandardError.ReadToEndAsync()
+                            $json=ConvertTo-Json -Compress -InputObject @{text=$r.Text;source=$src;target=$request.Target}
+                            $proc.StandardInput.WriteLine([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json)))
+                            $proc.StandardInput.Close()
+                            if(-not $proc.WaitForExit(90000)){$proc.Kill();throw 'Lokalny model nie odpowiedzial na czas.'}
+                            $payload=$stdout.Result.Trim()
+                            if($proc.ExitCode -ne 0 -or -not $payload){throw 'Nie udalo sie uruchomic lokalnego modelu.'}
+                            $reply=ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload)))
+                            if(-not $reply.ok){throw $reply.error}
+                            $translated=[string]$reply.text
+                        }finally{if(-not $proc.HasExited){$proc.Kill()};$proc.Dispose()}
+                    }else{$translated=Convert-TorsteinText $r.Text $request.Target $src}
                 }catch{$warning="Tłumaczenie niedostępne: "+$_.Exception.Message}
             }
         }

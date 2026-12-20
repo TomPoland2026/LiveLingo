@@ -25,8 +25,9 @@ public class CaptureService extends Service {
     private final AtomicReference<PairConfig> requestedPair=new AtomicReference<>();
     private static final class PairConfig {final String source,target;PairConfig(String s,String t){source=s;target=t;}}
     private volatile AudioRecord recorder;private MediaProjection projection;private OverlayWindow overlay;private Thread worker;private SpeechOutput output;
-    private boolean started=false;private boolean overlayOriginal=true;private int overlaySize=22,overlayOpacity=94;private String source,target;private boolean playback;private int chunkSeconds;private List<String> autoCandidates;private boolean conversation;private ConversationPair conversationPair;
+    private boolean started=false;private boolean overlayOriginal=true;private int overlaySize=22,overlayOpacity=94;private String source,target;private boolean playback;private int chunkMillis;private boolean headphones;private List<String> autoCandidates;private boolean conversation;private ConversationPair conversationPair;
     private static final String CHANNEL="livelingo_capture";private static final int NOTICE=23;
+    private boolean strictOffline;
     @Override public IBinder onBind(Intent intent){return null;}
     @Override public void onCreate(){super.onCreate();output=SpeechOutput.get(this);NotificationManager nm=getSystemService(NotificationManager.class);nm.createNotificationChannel(new NotificationChannel(CHANNEL,"LiveLingo – aktywne napisy",NotificationManager.IMPORTANCE_LOW));}
     @Override public int onStartCommand(Intent intent,int flags,int id){
@@ -36,7 +37,7 @@ public class CaptureService extends Service {
         if(SHOW_OVERLAY.equals(intent.getAction())){if(started&&!stopping.get())showOverlayNow();else stopSelf();return START_NOT_STICKY;}
         if(HIDE_OVERLAY.equals(intent.getAction())){if(started){if(overlay!=null)overlay.hide();Session.overlayStatus="Nakładka ukryta — można ją przywrócić.";}else stopSelf();return START_NOT_STICKY;}
         if(started||!START.equals(intent.getAction())){if(!started)stopSelf();return START_NOT_STICKY;}
-        started=true;stopping.set(false);requestedPair.set(null);playback=intent.getBooleanExtra("playback",true);source=intent.getStringExtra("source");conversation=intent.getBooleanExtra("conversation",false);conversationPair=ConversationPair.from(intent.getStringExtra("conversationPair"));autoCandidates=conversation?conversationPair.codes():AutoLanguage.candidates(intent.getStringExtra("autoCandidates"));if(conversation)source="auto";target=intent.getStringExtra("target");chunkSeconds=Math.max(2,Math.min(8,intent.getIntExtra("chunk",4)));
+        strictOffline=Models.offlineOnly(this);started=true;stopping.set(false);requestedPair.set(null);playback=intent.getBooleanExtra("playback",true);source=intent.getStringExtra("source");conversation=intent.getBooleanExtra("conversation",false);conversationPair=ConversationPair.from(intent.getStringExtra("conversationPair"));autoCandidates=conversation?conversationPair.codes():AutoLanguage.candidates(intent.getStringExtra("autoCandidates"));if(conversation)source="auto";target=intent.getStringExtra("target");chunkMillis=FastTiming.clamp(intent.getIntExtra("chunkMillis",intent.getIntExtra("chunk",4)*1000));headphones=intent.getBooleanExtra("headphones",false);
         Session.active=true;Session.preparing=false;Session.captureReady=false;Session.switching=false;Session.conversation=conversation;Session.conversationPair=conversationPair;Session.switchDisplay(source,target);Session.status="Uruchamianie przechwytywania…";Session.overlayVisible=false;Session.overlayStatus="Nakładka wyłączona";overlayOriginal=intent.getBooleanExtra("original",true);overlaySize=intent.getIntExtra("size",22);overlayOpacity=intent.getIntExtra("opacity",94);
         try{
             int type=playback?ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION:ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
@@ -63,7 +64,7 @@ public class CaptureService extends Service {
                     builder.setAudioPlaybackCaptureConfig(cfgBuilder.build());}else{builder.setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION);}r=builder.build();if(r.getState()==AudioRecord.STATE_INITIALIZED)return new AudioSetup(r,rate,channels);}catch(Exception ignored){}if(r!=null)r.release();}
         throw new IOException("Nie udało się otworzyć źródła dźwięku. Sprawdź uprawnienia i wybierz inne źródło.");
     }
-    private Translator getTranslator(Map<String,Translator> cache,String s,String t,long timeout)throws Exception{if(s.equals(t))return null;String key=s+"-"+t;Translator existing=cache.get(key);if(existing!=null)return existing;Translator created=Models.translator(s,t);try{Tasks.await(created.downloadModelIfNeeded(new DownloadConditions.Builder().build()),timeout,TimeUnit.SECONDS);cache.put(key,created);return created;}catch(Exception ex){created.close();throw ex;}}
+    private Translator getTranslator(Map<String,Translator> cache,String s,String t,long timeout)throws Exception{if(s.equals(t))return null;String key=s+"-"+t;Translator existing=cache.get(key);if(existing!=null)return existing;Translator created=Models.openTranslator(s,t,strictOffline,timeout);cache.put(key,created);return created;}
     private String pairName(String src,String dst){return src.toUpperCase(Locale.ROOT)+" → "+dst.toUpperCase(Locale.ROOT);}
     private void runCapture(){Model model=null;Recognizer recognizer=null;Translator translator=null;ThreadPoolExecutor translations=null;String failure=null;Map<String,Translator> cache=new HashMap<>();
         try{
@@ -91,10 +92,10 @@ public class CaptureService extends Service {
                 int n=recorder.read(input,0,input.length,AudioRecord.READ_BLOCKING);if(n<0){if(stopping.get())break;throw new IOException("AudioRecord błąd "+n);}if(n==0)continue;
                 int out=0;long squares=0;for(int i=0;i+channels<=n;i+=channels){int mono=0;for(int c=0;c<channels;c++)mono+=input[i+c];mono/=channels;accum+=mono;accumFrames++;if(accumFrames>=factor){short v=(short)(accum/factor);pcm[out++]=v;squares+=(long)v*v;accum=0;accumFrames=0;}}
                 if(out==0)continue;long before=samples;samples+=out;long ms=samples*1000/16000;
-                if(!playback&&output.microphoneGuard()){if(!guarded){recognizer.reset();hadSpeech=false;Session.partial="";guarded=true;}segmentStart=ms;Session.level=0;continue;}guarded=false;
+                if(!playback&&!headphones&&output.microphoneGuard()){if(!guarded){recognizer.reset();hadSpeech=false;Session.partial="";guarded=true;}segmentStart=ms;Session.level=0;continue;}guarded=false;
                 Session.level=(int)Math.min(100,Math.sqrt((double)squares/out)*100/3500);boolean finalized=recognizer.acceptWaveForm(pcm,out);
-                if(!finalized&&(ms-lastPartialUpdate>=250)){lastPartialUpdate=ms;String partial=new JSONObject(recognizer.getPartialResult()).optString("partial","").trim();Session.partial=partial;if(!partial.isEmpty()&&!hadSpeech){hadSpeech=true;segmentStart=Math.max(segmentStart,before*1000/16000-500);}}
-                boolean forced=!finalized&&hadSpeech&&ms-segmentStart>=chunkSeconds*1000L;
+                if(!finalized&&(ms-lastPartialUpdate>=FastTiming.partial(chunkMillis))){lastPartialUpdate=ms;String partial=new JSONObject(recognizer.getPartialResult()).optString("partial","").trim();Session.partial=partial;if(!partial.isEmpty()&&!hadSpeech){hadSpeech=true;segmentStart=Math.max(segmentStart,before*1000/16000-500);}}
+                boolean forced=!finalized&&hadSpeech&&ms-segmentStart>=chunkMillis;
                 if(finalized||forced){String text=new JSONObject(finalized?recognizer.getResult():recognizer.getFinalResult()).optString("text","").trim();if(!text.isEmpty())submit(translator,translations,segmentStart,ms,text,source,target);if(forced)recognizer.reset();segmentStart=ms;hadSpeech=false;Session.partial="";}
                 else if(!hadSpeech&&Session.level<2&&ms-segmentStart>1500)segmentStart=Math.max(0,ms-400);
             }
@@ -119,7 +120,7 @@ public class CaptureService extends Service {
                 byLanguage.put(code,getTranslator(cache,code,dst,90));
             }
             if(stopping.get())return;
-            speech=new AutoSpeech(this,autoCandidates);
+            speech=new AutoSpeech(this,autoCandidates,FastTiming.turbo(chunkMillis));
             if(stopping.get())return;
             translations=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(8));
             AudioSetup setup=buildAudio();recorder=setup.record;if(stopping.get())return;
@@ -139,14 +140,14 @@ public class CaptureService extends Service {
                 for(int i=0;i+channels<=n;i+=channels){int mono=0;for(int c=0;c<channels;c++)mono+=input[i+c];mono/=channels;accum+=mono;accumFrames++;if(accumFrames>=factor){short v=(short)(accum/factor);pcm[out++]=v;squares+=(long)v*v;accum=accumFrames=0;}}
                 if(out==0)continue;
                 samples+=out;long ms=samples*1000/16000;
-                if(!playback&&output.microphoneGuard()){if(!guarded){speech.reset();startedPhrase=false;voiced=0;Session.partial="";guarded=true;}segmentStart=ms;lastSpeech=ms;Session.level=0;continue;}
+                if(!playback&&!headphones&&output.microphoneGuard()){if(!guarded){speech.reset();startedPhrase=false;voiced=0;Session.partial="";guarded=true;}segmentStart=ms;lastSpeech=ms;Session.level=0;continue;}
                 guarded=false;
                 double rms=Math.sqrt((double)squares/out);Session.level=(int)Math.min(100,rms*100/3500);
                 if(rms>110){if(!startedPhrase){startedPhrase=true;segmentStart=Math.max(segmentStart,ms-400);}lastSpeech=ms;voiced+=out;}
                 speech.accept(pcm,out);
-                if(ms-lastCheck>=300){lastCheck=ms;if(!startedPhrase&&speech.hasSpeech()){startedPhrase=true;segmentStart=Math.max(segmentStart,ms-700);lastSpeech=ms;}}
+                if(ms-lastCheck>=FastTiming.partial(chunkMillis)){lastCheck=ms;if(!startedPhrase&&speech.hasSpeech()){startedPhrase=true;segmentStart=Math.max(segmentStart,ms-700);lastSpeech=ms;}}
                 // A short moment of silence or the configured maximum length ends a segment.
-                if(startedPhrase&&(ms-lastSpeech>=650||ms-segmentStart>=Math.max(4,chunkSeconds)*1000L)){
+                if(FastTiming.endAuto(startedPhrase,ms,segmentStart,lastSpeech,chunkMillis)){
                     AutoLanguage.Choice result=speech.finish(voiced/16000.0,conversation?"":previous);
                     previous=publishDetected(result,byLanguage,translations,segmentStart,ms,previous);
                     segmentStart=ms;startedPhrase=false;voiced=0;
