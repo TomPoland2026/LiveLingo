@@ -3,11 +3,12 @@ android {
     namespace 'pl.livelingo.mobile'
     compileSdk 35
     defaultConfig {
-        applicationId 'pl.livelingo.auto14'
+        applicationId (project.hasProperty('subtitlePreview') ? 'pl.livelingo.auto14.subtitles' : 'pl.livelingo.auto14')
+        manifestPlaceholders = [appLabel: project.hasProperty('subtitlePreview') ? 'LiveLingo Napisy TEST' : 'LiveLingo']
         minSdk 29
         targetSdk 35
-        versionCode 7
-        versionName '1.6'
+        versionCode 10
+        versionName '1.7.1'
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
@@ -18,4 +19,6 @@ dependencies {
     implementation 'net.java.dev.jna:jna:5.18.1@aar'
     implementation 'com.alphacephei:vosk-android:0.3.75@aar'
     implementation 'com.google.mlkit:translate:17.0.3'
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
+    implementation 'com.google.mlkit:language-id:17.0.6'
 }

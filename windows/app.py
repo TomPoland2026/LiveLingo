@@ -6,6 +6,7 @@ import tkinter as tk
 from tkinter import ttk,messagebox,filedialog
 from common import *
 from lingo import route,make_srt
+from subtitle_tools import SubtitleTools
 
 ROOT=data_dir("LiveLingo")
 MODEL_ROOT=ROOT/"models"
@@ -105,7 +106,7 @@ class LiveLingo:
         self.root=root;root.title("LiveLingo • Windows");root.geometry("1050x735");root.minsize(820,570);rich_style(root)
         self.settings=Settings(ROOT/"settings.json",{"source":"en","target":"pl","auto":True,"read":True,"volume":.95,"font":24,"topmost":True,"show_original":True,"source_input":"Mikrofon","device_label":"Domyślny mikrofon","gain":2.5,"sensitivity":85,"model":"base","silence":.7,"segment":7})
         self.bus=UiBus(root);self.speaker=Speaker(self.bus,self.tts_error);self.session=None;self.model=None;self.model_kind=None;self.model_lock=threading.Lock();self.closing=False;self.overlay=None;self.rows=[];self.v={};self.devices=[];self.language_lock=threading.Lock();self.language_cache={};self.manual_busy=False;self.speaking=False
-        self.build();self.refresh_devices();self.update_language()
+        self.subtitle_tools=SubtitleTools(self);self.build();self.refresh_devices();self.update_language()
         root.protocol("WM_DELETE_WINDOW",self.close)
     def get_model(self,kind):
         with self.model_lock:
@@ -124,6 +125,7 @@ class LiveLingo:
         head=ttk.Frame(outer);head.pack(fill="x")
         ttk.Label(head,text="LiveLingo",style="Header.TLabel").pack(side="left")
         ttk.Label(head,text="WINDOWS  •  Tłumacz rozmów i napisów",style="Muted.TLabel").pack(side="left",padx=14)
+        ttk.Button(head,text="Tłumaczenie napisów",command=self.subtitle_tools.show).pack(side="right")
         lang=ttk.Frame(outer,padding=(0,12));lang.pack(fill="x")
         ttk.Label(lang,text="Języki rozmowy").pack(side="left",padx=(0,8))
         src=ttk.Combobox(lang,textvariable=self.var("source",tk.StringVar),values=LANG_OPTIONS,state="readonly",width=19);src.pack(side="left");src.bind("<<ComboboxSelected>>",lambda e:self.update_language())
@@ -199,6 +201,7 @@ class LiveLingo:
         if not self.overlay:self.overlay=CaptionWindow(self.root,self.config())
         self.overlay.show(self.config());self.overlay.set("" if not self.rows else self.rows[-1]["original"],self.result.get(),self.config())
     def start(self):
+        if self.subtitle_tools.busy():messagebox.showwarning("LiveLingo","Najpierw zakończ narzędzia napisów.");return
         if self.manual_busy or self.speaking:return
         if self.session:self.stop()
         c=self.config()
@@ -274,6 +277,6 @@ class LiveLingo:
         self.rows.clear();self.log.configure(state="normal");self.log.delete("1.0","end");self.log.configure(state="disabled")
         if self.session:self.session.offset=0
     def close(self):
-        self.closing=True;self.stop();self.speaker.close();self.bus.close();self.root.destroy()
+        self.closing=True;self.subtitle_tools.close();self.stop();self.speaker.close();self.bus.close();self.root.destroy()
 if __name__=="__main__":
     root=tk.Tk();app=LiveLingo(root);root.mainloop()

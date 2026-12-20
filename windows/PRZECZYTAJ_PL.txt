@@ -69,3 +69,14 @@ pełnego toru Whisper/loopback/TTS i nie potwierdzono grafiki w headless Linux.
 To wersja 1.0 do sprawdzenia na Twoim sprzęcie, nie pojedynczy plik EXE.
 
 Źródła aplikacji są w ZIP. Testy: python tests/test_core.py.
+
+NOWE NARZĘDZIA NAPISÓW (Windows 1.1-subtitles, test)
+- W głównym oknie: Tłumaczenie napisów. Dotychczasowy ekran mowy pozostaje.
+- Pliki: wybierz SRT/VTT/ASS/SSA/TXT, języki, nazwę nowej kopii. Wymaga Internetu;
+  tekst trafia do istniejącej usługi tłumaczeń, obraz/dźwięk nie jest wysyłany.
+- OCR: uruchom START.bat raz, potem SETUP_OCR.bat (Pillow).
+  Zainstaluj Tesseract OCR dla Windows wg https://tesseract-ocr.github.io/tessdoc/Installation.html
+  z pakietami językowymi; program wykrywa ścieżkę standardową lub PATH.
+  Zaznacz obszar na głównym monitorze, uruchom OCR. Przesuń nakładkę poza
+  zaznaczony obszar, jeśli zasłania tekst. Gry z ochroną przechwytywania mogą nie działać.
+  OCR działa lokalnie; rozpoznany tekst tłumaczony jest online.

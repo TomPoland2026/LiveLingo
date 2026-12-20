@@ -1,3 +1,7 @@
+# Subtitle tools preview (stable base)
+
+Independent screen OCR and subtitle-file translation, preserving timecodes and formatting. Stable main unchanged. [Experimental release](https://github.com/TomPoland2026/LiveLingo/releases/tag/v1.7.1-subtitles-preview).
+
 # LiveLingo — live speech translation and captions
 
 > **Recommended stable version: Android 1.6 / Windows 1.0.** [Download stable release](https://github.com/TomPoland2026/LiveLingo/releases/tag/v1.6-android).

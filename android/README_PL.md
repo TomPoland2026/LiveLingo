@@ -113,3 +113,14 @@ Otwórz folder projektu w Android Studio (AGP 8.7.3, Gradle 8.9, JDK 17 lub 21, 
 - Android AudioPlaybackCapture – https://developer.android.com/media/platform/av-capture
 
 Projekt nie jest kopią żadnej istniejącej aplikacji. Kompilację i weryfikację podpisu APK należy odróżnić od testu na fizycznym telefonie; model i rzeczywiste przechwytywanie wymagają uruchomienia na urządzeniu.
+
+## Narzędzia napisów (1.7.1 TEST — baza 1.6)
+- Otwórz przycisk „Tłumaczenie ekranu i plików napisów” na oryginalnym ekranie.
+- OCR: wybierz źródło, cel, region (np. dolne 32% lub własne granice), częstotliwość,
+  nakładkę lub PiP. Potwierdź systemowe udostępnianie ekranu. Rozpoznawanie alfabetu
+  łacińskiego jest lokalne; pierwsze tłumaczenie może pobrać model ML Kit.
+  Zabezpieczony obraz może być niedostępny. Zatrzymaj OCR w aplikacji lub powiadomieniu.
+- Plik: wybierz SRT/VTT/ASS/SSA/TXT, języki, przetłumacz, zapisz nową kopię. Czasy,
+  ustawienia i tagi zachowane; plik oryginalny nie jest zmieniany. UTF-8/UTF-16,
+  awaryjne Windows-1250.
+- APK z -PsubtitlePreview ma nowe ID (instalacja obok 1.6), testowy podpis i osobne modele.

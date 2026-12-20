@@ -1,3 +1,9 @@
+# LiveLingo — narzędzia napisów (TEST)
+
+Wariant na bazie stabilnego 1.6 Android / 1.0 Windows, z niezależnym OCR wybranego obszaru i tłumaczeniem plików SRT/VTT/ASS/SSA/TXT. Główna gałąź i stabilne wydanie pozostają bez zmian. [Pobierz wydanie próbne](https://github.com/TomPoland2026/LiveLingo/releases/tag/v1.7.1-subtitles-preview).
+
+Android: osobne ID APK, modele ML Kit i zgoda przechwytywania; OCR alfabetu łacińskiego. Windows: lokalny Tesseract + opcjonalne Pillow z SETUP_OCR.bat; dotychczasowe tłumaczenie online. Ochrona przechwytywania może blokować obraz. Szczegóły: [Android](android/README_PL.md), [Windows](windows/PRZECZYTAJ_PL.txt).
+
 # LiveLingo
 
 > **Wersja stabilna (zalecana): Android 1.6 / Windows 1.0.** [Pobierz sprawdzone wydanie](https://github.com/TomPoland2026/LiveLingo/releases/tag/v1.6-android).
