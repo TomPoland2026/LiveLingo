@@ -12,6 +12,7 @@ import tkinter as tk
 from tkinter import ttk,filedialog,messagebox,simpledialog
 from PIL import Image,ImageTk,ImageGrab
 from native_ocr import NativeEngine
+from ocr_packages import matching_language,install_language
 from visual_core import LANGUAGES,Line,Row,Translator,normalize_lines,render,load_image
 
 BG="#101824";PANEL="#1a2636";FIELD="#253447";FG="#eef3fa";MUTED="#9db0c7";ACCENT="#66e4c5";KEY="#ff00ff"
@@ -67,10 +68,10 @@ class Preview(ttk.Frame):
 
 class App:
     def __init__(self,root):
-        self.root=root;self.root.title("Torstein Visual Translator 1.0");self.root.geometry("1180x790");self.root.minsize(890,660)
+        self.root=root;self.root.title("Torstein Visual Translator 1.1");self.root.geometry("1180x790");self.root.minsize(890,660)
         self.root.configure(bg=BG);self.root.protocol("WM_DELETE_WINDOW",self.close)
         self.events=queue.Queue();self.job=None;self.thread=None;self.live=False;self.region=None;self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None
-        self.original=None;self.result=None;self.source_name="obraz";self.input_path=None;self.consent=False;self.closing=False;self.selection=None;self.controls=[]
+        self.original=None;self.result=None;self.source_name="obraz";self.input_path=None;self.consent=False;self.installing=False;self.closing=False;self.selection=None;self.controls=[]
         self.build();self.root.after(25,self.dispatch)
     def build(self):
         st=ttk.Style(self.root);st.theme_use("clam")
@@ -158,13 +159,56 @@ class App:
         return self.consent
     def settings(self):
         source=code(self.src.get());target=code(self.dst.get());ocr=code(self.ocr.get()) if source=="auto" else source
-        if ocr=="zh-CN":ocr="zh"
         return source,target,ocr,STYLES[self.style.get()]
     def language_help(self):
+        if not self.job:self.check_language(help_mode=True)
+    def check_language(self,callback=None,help_mode=False,after_install=False):
         if self.job:return
-        messagebox.showinfo("Języki OCR","Torstein korzysta z pakietów OCR Windows. Dodaj wybrany język w Czas i język → Język i region. AUTO wykrywa język tekstu w tłumaczu; model OCR wybierz osobno.",parent=self.root)
-        try:os.startfile("ms-settings:regionlanguage")
-        except Exception:pass
+        language=self.settings()[2];available=[]
+        def run(token):
+            with NativeEngine("auto",token) as engine:available.extend(engine.languages())
+        def checked():
+            tag=matching_language(language,available)
+            names=", ".join(str(x.get("Tag","")) for x in available) or "brak"
+            if tag:
+                self.msg(f"OCR gotowy • dostępne modele: {names}")
+                if help_mode:
+                    messagebox.showinfo("Języki OCR",f"Wybrany model OCR jest gotowy.\nDostępne modele: {names}\n\nMożesz od razu tłumaczyć obraz.",parent=self.root)
+                if callback:callback(tag)
+                return
+            if after_install:
+                messagebox.showwarning("OCR",f"Windows jeszcze nie udostępnia modelu OCR. Uruchom ponownie komputer i sprawdź. Dostępne modele: {names}",parent=self.root)
+                return
+            selected="en" if language=="auto" else language
+            name=LANGUAGES.get(selected,selected)
+            if not messagebox.askyesno("Brak pakietu OCR",f"Potrzebny model: {name}.\nDostępne modele: {names}\n\nPobrać i zainstalować oficjalny pakiet OCR z Windows Update? Windows może poprosić o zgodę administratora. Język systemu nie zostanie zmieniony.",parent=self.root):
+                self.msg("Nie zainstalowano OCR. Wybierz inny model lub kliknij Języki OCR Windows.")
+                return
+            self.install_ocr(selected,callback,help_mode)
+        self.launch_job(run,"Sprawdzam pakiety OCR Windows…",checked)
+    def install_ocr(self,language,callback,help_mode):
+        result=[];self.installing=True
+        def run(token):result.append(install_language(language))
+        def installed():
+            status=result[0]
+            if status==0:
+                self.check_language(callback,help_mode,after_install=True)
+            elif status==21:
+                self.msg("Pakiet OCR wymaga ponownego uruchomienia Windows.")
+                messagebox.showinfo("OCR","Instalacja wymaga ponownego uruchomienia Windows. Zapisz swoją pracę, uruchom komputer ponownie i otwórz translator.",parent=self.root)
+            elif status==20:
+                self.msg("Windows nie oferuje pakietu OCR dla tego języka.")
+                messagebox.showwarning("OCR","Windows nie oferuje tego modelu OCR. Wybierz dostępny język rozpoznawania.",parent=self.root)
+            elif status==23:
+                self.msg("Brak zgody administratora lub instalator nie został uruchomiony.")
+                messagebox.showwarning("OCR","Instalacja nie została uruchomiona. Spróbuj ponownie i zaakceptuj komunikat Windows UAC.",parent=self.root)
+            else:
+                self.msg("Instalacja nie powiodła się. Sprawdź Windows Update.")
+                if messagebox.askyesno("OCR","Windows nie zainstalował pakietu. Sprawdź połączenie, Windows Update i opcjonalne składniki. Otworzyć ustawienia języka?",parent=self.root):
+                    try:os.startfile("ms-settings:regionlanguage")
+                    except OSError:pass
+        self.launch_job(run,"Instalacja OCR przez Windows Update. Może potrwać kilka minut…",installed)
+        self.stop_button.configure(state="disabled")
     def loaded(self,img,name,path=None):
         self.original=img;self.result=None;self.source_name=name;self.input_path=Path(path).resolve() if path else None;self.left.set(img);self.right.set(None);self.msg(f"Wczytano: {name} • {img.width} × {img.height} px. Kliknij Tłumacz obraz.")
     def open_image(self):
@@ -181,22 +225,23 @@ class App:
             elif isinstance(data,list) and data:self.loaded(load_image(data[0]),Path(data[0]).stem,data[0])
             else:raise ValueError("Schowek nie zawiera obrazu. Użyj Win+Shift+S.")
         except Exception as e:messagebox.showerror("Schowek",str(e),parent=self.root)
-    def launch_job(self,fn,description):
+    def launch_job(self,fn,description,on_success=None):
         if self.job:return
         token=self.job=threading.Event();self.set_busy(True);self.msg(description)
         def run():
             try:fn(token)
             except Exception as e:self.post(self.finished,token,str(e))
-            else:self.post(self.finished,token,"")
+            else:self.post(self.finished,token,"",on_success)
         self.thread=threading.Thread(target=run,daemon=True);self.thread.start()
-    def finished(self,token,error):
+    def finished(self,token,error,on_success=None):
         if self.job is not token:return
         was_live=self.live;self.live=False
-        self.drop_overlay();self.job=None;self.set_busy(False)
+        self.drop_overlay();self.job=None;self.installing=False;self.set_busy(False)
         if was_live or self.root.state()=="iconic":self.root.deiconify()
         if token.is_set():self.msg("Zatrzymano.")
         elif error:self.msg(error);messagebox.showwarning("Torstein Visual Translator",error,parent=self.root)
         elif was_live:self.msg("Sesja ekranu zakończona.")
+        elif on_success:on_success()
     def open_pdf(self):
         if self.job:return
         p=filedialog.askopenfilename(parent=self.root,filetypes=[("PDF","*.pdf")])
@@ -250,11 +295,12 @@ class App:
         if token.is_set():raise InterruptedError("Anulowano.")
         rows,skipped=translator.rows(lines,token,limit)
         return render(img,rows,style,skipped)
-    def translate_image(self):
+    def translate_image(self,checked_tag=None):
         if self.job:return
         if self.original is None:messagebox.showinfo("Obraz","Najpierw otwórz obraz lub zaznacz ekran.");return
+        if checked_tag is None:self.check_language(self.translate_image);return
         if not self.allow():return
-        source,target,ocr,style=self.settings();img=self.original.copy()
+        source,target,ocr,style=self.settings();ocr=checked_tag;img=self.original.copy()
         def run(token):
             with NativeEngine(ocr,token) as engine:
                 result=self.process(engine,Translator(source,target),img,token,style,120)
@@ -313,11 +359,12 @@ class App:
             if token.is_set():return None
         if "error" in box:raise box["error"]
         return box.get("image")
-    def start_live(self):
+    def start_live(self,checked_tag=None):
         if self.job:return
         if self.region is None:self.select_area(self.start_live);return
+        if checked_tag is None:self.check_language(self.start_live);return
         if not self.allow():return
-        source,target,ocr,style=self.settings();region=self.region;period=float(self.interval.get().split()[0].replace(",","."))
+        source,target,ocr,style=self.settings();ocr=checked_tag;region=self.region;period=float(self.interval.get().split()[0].replace(",","."))
         try:
             self.make_overlay();self.live=True;self.input_path=None;self.source_name="ekran";self.root.iconify()
         except Exception as e:self.drop_overlay();self.live=False;messagebox.showerror("Nakładka",str(e));return
@@ -361,6 +408,8 @@ class App:
             try:Path(p).write_text(text,encoding="utf-8-sig");self.msg("Zapisano tekst: "+Path(p).name)
             except Exception as e:messagebox.showerror("Eksport",str(e))
     def close(self):
+        if self.installing:
+            messagebox.showinfo("OCR","Poczekaj na zakończenie instalacji pakietu Windows.",parent=self.root);return
         self.closing=True
         if self.job:self.job.set()
         self.drop_overlay()
@@ -382,6 +431,12 @@ def main():
         assert app.left.image.size==app.right.image.size
         if sys.platform=="win32":
             app.region=(80,80,480,200);app.make_overlay();root.update_idletasks();app.drop_overlay()
+            # Verify real Windows language discovery and the UI callback before starting a capture.
+            ready=[]
+            app.check_language(ready.append)
+            deadline=time.monotonic()+40
+            while app.job and time.monotonic()<deadline:root.update();time.sleep(.03)
+            assert ready and ready[0].lower().startswith("en"),ready
         print("Torstein Visual Translator UI initialized")
         root.destroy();return
     root.mainloop()

@@ -1,4 +1,4 @@
-# Torstein Visual Translator 1.0 — Windows (wersja testowa)
+# Torstein Visual Translator 1.1 — Windows (wersja testowa)
 
 Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyciu lokalnego Torstein OCR (Windows.Media.Ocr), tłumaczy go i umieszcza w obszarach wykrytych przez OCR.
 
@@ -6,7 +6,7 @@ Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyci
 
 1. Rozpakuj cały ZIP w osobnym folderze.
 2. Uruchom `START.bat`. Windows 10/11 x64. Jeśli nie masz Python 3.12 x64 z Tkinter, launcher zaproponuje instalację oficjalnego, podpisanego instalatora do profilu użytkownika. Pillow jest pobierany z PyPI z weryfikacją skrótu. Nie wymaga instalacji Tesseracta ani uprawnień administratora.
-3. Domyślnie angielski → polski. Wybierz inny język, jeśli potrzebujesz. Gdy zabraknie modelu OCR, kliknij **Języki OCR Windows** i dodaj pakiet z rozpoznawaniem tekstu w ustawieniach Windows.
+3. Domyślnie angielski → polski. Wybierz inny język, jeśli potrzebujesz. Program sam sprawdzi dostępność OCR przed tłumaczeniem. Gdy zabraknie modelu, wybierz **Tak** i potwierdź zgodę administratora w Windows (UAC). Instalator pobierze wyłącznie wymagane oficjalne składniki Basic i OCR przez Windows Update, bez zmieniania języka wyświetlania. W razie potrzeby program poprosi o restart. Przycisk **Języki OCR Windows** wyświetla teraz stan zainstalowanych modeli i umożliwia instalację wybranego. Polski OCR nie jest potrzebny, jeśli jedynie tłumaczysz na polski.
 4. Przy pierwszym tłumaczeniu aplikacja pyta o zgodę na wysłanie odczytanych napisów do usługi Google Translate. OCR działa lokalnie; nie wysyła zdjęć ani zrzutów ekranu. Nie wpisuj danych poufnych w tłumaczonych obszarach.
 
 ## Tłumaczenie zdjęć
@@ -35,9 +35,19 @@ Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyci
 - Kamera to pojedyncze zdjęcie, a PDF – jedna strona jako obraz. Nie jest to edytor PDF ani transmisja wideo z kamery.
 - Wersja preview: rzeczywisty sprzęt kamery i zachowanie w poszczególnych grach wymagają lokalnych testów.
 
+## Zmiany w 1.1
+
+- Weryfikacja zainstalowanych pakietów przed tłumaczeniem obrazu i nakładką.
+- Automatyczna instalacja po zgodzie użytkownika i UAC, bez ręcznego PowerShell.
+- Obsługa już zainstalowanych pakietów, niedostępnego języka, odmowy UAC, restartu i błędów Windows Update.
+- Własne testy logiki instalatora na Windows z imitowanymi poleceniami DISM (bez modyfikacji systemu).
+
 ## Kod i testy
 
 Python 3.12, Tkinter, Pillow, Windows PowerShell 5.1 i Windows Runtime. 
 `python -m unittest discover -s tests -v` sprawdza geometrię, renderowanie, zachowanie oryginału przy błędzie i cache.
 `python tests/native_integration.py` na Windows wykonuje prawdziwe OCR, przeskalowane OCR i OCR strony PDF; test publicznej usługi tłumaczeń jest informacyjny.
 `python app.py --smoke-ui` uruchamia okno, podgląd i inicjuje nakładkę.
+
+
+`python tests/installer_integration.py` na Windows wykonuje logikę instalatora z symulowanym DISM. Rzeczywiste pobieranie pakietu i zgodę UAC trzeba sprawdzić na docelowym komputerze.

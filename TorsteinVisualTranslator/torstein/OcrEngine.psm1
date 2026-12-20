@@ -46,7 +46,13 @@ function Get-TorsteinLanguages {
 }
 function Get-TorsteinEngine {
     param([string]$Language='auto')
-    if ($Language -eq 'auto') { $engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
+    if ($Language -eq 'auto') {
+        $engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+        if (-not $engine) {
+            $available=@([Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages)
+            if ($available.Count -gt 0) { $engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($available[0]) }
+        }
+    }
     else {
         $lang=[Windows.Globalization.Language]::new($Language)
         $engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($lang)
