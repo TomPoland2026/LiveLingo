@@ -1,4 +1,4 @@
-# Torstein Visual Translator 1.3 — Windows (wersja testowa)
+# Torstein Visual Translator 1.4 — Windows (wersja testowa)
 
 Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyciu lokalnego Torstein OCR (Windows.Media.Ocr), tłumaczy go i umieszcza w obszarach wykrytych przez OCR.
 
@@ -16,11 +16,20 @@ Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyci
 - **Automatycznie tłumacz wczytany obraz** jest domyślnie zaznaczone: od razu po wczytaniu pliku, schowka, PDF lub zdjęcia z kamery rozpoczyna się tłumaczenie i pojawiają się pierwsze gotowe wiersze. Po wyłączeniu opcji kliknij **Tłumacz obraz**. Oryginał jest w lewym panelu, wynik w prawym.
 - **Zapisz obraz PNG / JPG** zapisuje oddzielny plik. Można skopiować tekst lub zapisać TXT.
 
+## Stała nakładka – bez cyklicznego skanowania
+
+Domyślny tryb w wersji 1.4 to **Stała – ręczne odświeżanie**. Po zaznaczeniu fragmentu lub kliknięciu **Cały ekran** aplikacja wykona jeden zrzut i przypnie wynik tłumaczenia. Pozostanie on na ekranie, aż zamkniesz nakładkę lub ręcznie zlecisz odświeżenie. Program nie skanuje ekranu w tle pomiędzy odświeżeniami. Kliknięcia w inne programy nadal przechodzą przez nakładkę.
+
+- **Ctrl+Alt+F8** odświeża przypięte tłumaczenie; **Ctrl+Alt+F9** zatrzymuje nakładkę. Skróty działają, jeśli Windows pozwolił je zarejestrować. W przeciwnym razie użyj przycisków **Odśwież stałą nakładkę** i **Zatrzymaj** na panelu.
+- Przy ręcznym odświeżeniu nakładka może być przez chwilę niewidoczna, aby pobrać oryginalny obraz; wcześniejsze tłumaczenie zostanie następnie przywrócone do czasu uzyskania nowego wyniku. Nie ma okresowego migania.
+- Gdy na ekranie zmieni się tekst, poprzednie tłumaczenie pozostaje na miejscu do odświeżenia. Stałe tłumaczenie działa do zamknięcia programu.
+- Jeśli chcesz ciągłego tłumaczenia, wybierz **Na żywo – ciągłe OCR**. Tryb **Na żywo – zachowuj napisy** trzyma już przetłumaczony tekst do chwili zastąpienia go nowym tłumaczeniem (może pokazywać nieaktualne fragmenty, gdy oryginał zniknie).
+
 ## Nakładka na żywo
 
-1. Otwórz grę, film, przeglądarkę lub aplikację.
+1. Wybierz tryb **Na żywo – ciągłe OCR** lub **Na żywo – zachowuj napisy**. Otwórz grę, film, przeglądarkę lub aplikację.
 2. W Visual Translator wybierz **Zaznacz ekran** i przeciągnij prostokąt wokół obszaru tekstu na głównym monitorze.
-3. Gdy zaznaczona jest **Automatyczna nakładka po zaznaczeniu ekranu** (domyślnie włączona), nakładka uruchomi się sama po zaznaczeniu obszaru. Gdy wyłączysz tę opcję, kliknij **Nakładka na żywo**. Możesz również wybrać **Cały ekran na żywo**, bez rysowania prostokąta. Panel zostanie zminimalizowany, a nakładka będzie odświeżać przetłumaczone napisy we wskazanym obszarze; przepuszcza kliknięcia do aplikacji pod spodem.
+3. Gdy zaznaczona jest **Automatyczna nakładka po zaznaczeniu ekranu** (domyślnie włączona), nakładka uruchomi się sama po zaznaczeniu obszaru. Gdy wyłączysz tę opcję, kliknij **Uruchom nakładkę**. Możesz również wybrać **Cały ekran**, bez rysowania prostokąta. Panel zostanie zminimalizowany, a nakładka będzie odświeżać przetłumaczone napisy we wskazanym obszarze; przepuszcza kliknięcia do aplikacji pod spodem.
 4. Przywróć panel z paska zadań, aby wstrzymać skanowanie, i kliknij **Zatrzymaj**. Zminimalizuj ponownie, aby wznowić bez zatrzymywania.
 5. Możesz zmienić odstęp skanowania i krycie. W grach wybierz tryb okna lub pełnego ekranu bez ramek.
 
@@ -34,6 +43,13 @@ Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyci
 - Jednorazowe tłumaczenie obejmuje maks. 120 wierszy, skan na żywo maks. 40. Wybierz mniejszy obszar, jeśli tekstu jest więcej. Wyniki starszych tłumaczeń są chwilowo cache'owane w RAM.
 - Kamera to pojedyncze zdjęcie, a PDF – jedna strona jako obraz. Nie jest to edytor PDF ani transmisja wideo z kamery.
 - Wersja preview: rzeczywisty sprzęt kamery i zachowanie w poszczególnych grach wymagają lokalnych testów.
+
+## Zmiany w 1.4
+
+- Domyślna stała nakładka z jednym zrzutem ekranu, bez automatycznych skanów po tłumaczeniu.
+- Ręczne odświeżanie przyciskiem lub Ctrl+Alt+F8; zatrzymywanie Ctrl+Alt+F9 lub z panelu.
+- Dodatkowy tryb na żywo zachowujący stare tłumaczenia do ich zastąpienia.
+- Błąd ręcznego odświeżenia nie usuwa ostatniego tłumaczenia.
 
 ## Zmiany w 1.3
 

@@ -14,6 +14,8 @@ from PIL import Image,ImageTk,ImageGrab
 from native_ocr import NativeEngine
 from ocr_packages import matching_language,install_language
 from steady_overlay import SteadyRows
+from pinned_overlay import PinRequests,run_pinned_loop
+from overlay_hotkeys import OverlayHotkeys
 from capture_mode import capture_screen,compositor_sync,color_matches,affinity,PROBE_BASE,PROBE_MARK
 from visual_core import LANGUAGES,Line,Row,Translator,normalize_lines,render,load_image
 
@@ -22,6 +24,9 @@ SRC_OPTIONS=["Automatycznie (język tekstu)"]+[f"{name} ({code})" for code,name 
 DST_OPTIONS=SRC_OPTIONS[1:]
 OCR_OPTIONS=["Domyślny język Windows"]+DST_OPTIONS
 STYLES={"Dopasuj do obrazu":"auto","Ciemne tło":"dark","Jasne tło":"light"}
+MODE_PIN="Stała – ręczne odświeżanie"
+MODE_LIVE="Na żywo – ciągłe OCR"
+MODE_KEEP="Na żywo – zachowuj napisy"
 
 def code(value):
     return value.rsplit("(",1)[-1].rstrip(")") if value.endswith(")") and not value.startswith("Automatycznie") else "auto"
@@ -71,9 +76,9 @@ class Preview(ttk.Frame):
 
 class App:
     def __init__(self,root):
-        self.root=root;self.root.title("Torstein Visual Translator 1.3");self.root.geometry("1180x790");self.root.minsize(890,660)
+        self.root=root;self.root.title("Torstein Visual Translator 1.4");self.root.geometry("1180x790");self.root.minsize(890,660)
         self.root.configure(bg=BG);self.root.protocol("WM_DELETE_WINDOW",self.close)
-        self.events=queue.Queue();self.job=None;self.thread=None;self.live=False;self.region=None;self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None;self.overlay_item=None;self.overlay_digest=None;self.capture_stable=False;self.overlay_hwnd=None
+        self.events=queue.Queue();self.job=None;self.thread=None;self.live=False;self.region=None;self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None;self.overlay_item=None;self.overlay_digest=None;self.capture_stable=False;self.overlay_hwnd=None;self.pin_requests=None;self.hotkeys=None
         self.original=None;self.result=None;self.source_name="obraz";self.input_path=None;self.consent=False;self.installing=False;self.closing=False;self.selection=None;self.controls=[];self.pending_auto=False;self.load_serial=0
         self.build();self.root.after(25,self.dispatch);self.root.bind("<Map>",self.on_map,add="+")
     def build(self):
@@ -121,7 +126,7 @@ class App:
         button(tools,"Zaznacz ekran",self.select_area)
         button(tools,"Tłumacz obraz",self.translate_image,True)
         live_tools=ttk.Frame(outer);live_tools.pack(fill="x",pady=(0,10))
-        button(live_tools,"▶ Nakładka na żywo",self.start_live,True)
+        button(live_tools,"▶ Uruchom nakładkę",self.start_live,True)
         self.stop_button=button(live_tools,"■ Zatrzymaj",self.stop,False,False)
         ttk.Label(live_tools,text="Skan co",style="Muted.TLabel").pack(side="left",padx=(5,3))
         self.interval=tk.StringVar(value="0,8 s");i=ttk.Combobox(live_tools,textvariable=self.interval,values=["0,4 s","0,8 s","1,5 s","2,5 s","4 s"],width=7,state="readonly");i.pack(side="left",padx=(0,8));self.controls.append((i,"readonly"))
@@ -134,7 +139,14 @@ class App:
         for label,var in [("Automatycznie tłumacz wczytany obraz",self.auto_images),("Automatyczna nakładka po zaznaczeniu ekranu",self.auto_screen)]:
             check=ttk.Checkbutton(automatic,text=label,variable=var)
             check.pack(side="left",padx=(0,16));self.controls.append((check,"normal"))
-        button(automatic,"Cały ekran na żywo",self.start_full_screen,True)
+        button(automatic,"Cały ekran",self.start_full_screen,True)
+        mode_tools=ttk.Frame(outer);mode_tools.pack(fill="x",pady=(0,8))
+        ttk.Label(mode_tools,text="Tryb nakładki",style="Muted.TLabel").pack(side="left",padx=(0,6))
+        self.mode=tk.StringVar(value=MODE_PIN)
+        selector=ttk.Combobox(mode_tools,textvariable=self.mode,values=[MODE_PIN,MODE_LIVE,MODE_KEEP],width=31,state="readonly")
+        selector.pack(side="left",padx=(0,8));self.controls.append((selector,"readonly"))
+        self.refresh_button=button(mode_tools,"↻ Odśwież stałą nakładkę",self.refresh_pinned,False,False)
+        ttk.Label(mode_tools,text="Ctrl+Alt+F8: odśwież  •  Ctrl+Alt+F9: zatrzymaj",style="Muted.TLabel").pack(side="left",padx=(4,0))
         previews=ttk.Panedwindow(outer,orient="horizontal");previews.pack(fill="both",expand=True)
         self.left=Preview(previews,"ORYGINAŁ");self.right=Preview(previews,"TŁUMACZENIE W OBRAZIE")
         previews.add(self.left,weight=1);previews.add(self.right,weight=1)
@@ -151,6 +163,7 @@ class App:
     def set_busy(self,yes):
         for control,state in self.controls:control.configure(state="disabled" if yes else state)
         self.stop_button.configure(state="normal" if yes else "disabled")
+        self.refresh_button.configure(state="normal" if yes and self.pin_requests is not None else "disabled")
         if yes:self.progress.start(12)
         else:self.progress.stop()
     def post(self,fn,*args):self.events.put((fn,args))
@@ -261,7 +274,7 @@ class App:
         if self.job is not token:return
         was_live=self.live;self.live=False
         pending=self.pending_auto;self.pending_auto=False
-        self.drop_overlay();self.job=None;self.installing=False;self.set_busy(False)
+        self.release_pin();self.drop_overlay();self.job=None;self.installing=False;self.set_busy(False)
         if was_live or self.root.state()=="iconic":self.root.deiconify()
         if token.is_set():self.msg("Zatrzymano.")
         elif error:self.msg(error);messagebox.showwarning("Torstein Visual Translator",error,parent=self.root)
@@ -455,18 +468,37 @@ class App:
         if checked_tag is None:self.check_language(self.start_live);return
         if not self.allow():return
         source,target,ocr,style=self.settings();ocr=checked_tag;region=self.region;period=float(self.interval.get().split()[0].replace(",","."))
+        pinned=self.mode.get()==MODE_PIN
+        keep=self.mode.get()==MODE_KEEP
         try:
             self.make_overlay()
-            self.capture_stable=self.probe_capture()
-            if not self.capture_stable:
-                if not messagebox.askyesno("Tryb zgodności","Nie udało się potwierdzić przechwytywania bez ukrywania nakładki. Czy użyć trybu zgodności? Może on powodować krótkie miganie.",parent=self.root):
+            if pinned:
+                # The overlay is blank during the initial capture. No periodic capture happens.
+                self.pin_requests=PinRequests()
+            else:self.capture_stable=self.probe_capture()
+            if not pinned and not self.capture_stable:
+                if not messagebox.askyesno("Tryb zgodności","Nie udało się potwierdzić przechwytywania bez ukrywania nakładki. Czy użyć trybu zgodności? Może on powodować krótkie miganie. Jeśli nie, wybierz tryb stały (ręczne odświeżanie).",parent=self.root):
                     self.drop_overlay();return
                 period=max(1.5,period)
             self.live=True;self.input_path=None;self.source_name="ekran";self.root.iconify()
-        except Exception as e:self.drop_overlay();self.live=False;messagebox.showerror("Nakładka",str(e));return
+        except Exception as e:self.release_pin();self.drop_overlay();self.live=False;messagebox.showerror("Nakładka",str(e));return
+        if pinned:
+            requests=self.pin_requests
+            def pin_run(token):
+                translator=Translator(source,target)
+                def translate(img):
+                    with NativeEngine(ocr,token) as engine:
+                        return self.process(engine,translator,img,token,style,120)
+                run_pinned_loop(token,requests,lambda:self.capture(token,region),translate,
+                    lambda img,result:self.post(self.publish_pin,token,img,result),
+                    lambda error:self.post(self.pin_failed,token,str(error)))
+            self.launch_job(pin_run,"Stała nakładka: tłumaczę ekran, następnie wstrzymuję skanowanie…")
+            self.hotkeys=OverlayHotkeys(lambda action:self.post(self.pin_hotkey,action))
+            self.hotkeys.start()
+            return
         def run(token):
             translator=Translator(source,target);last=None;last_error=False;retry_at=0.0
-            steady=SteadyRows();tiles={}
+            steady=SteadyRows(persistent=keep);tiles={}
             with NativeEngine(ocr,token) as engine:
                 while not token.is_set():
                     started=time.monotonic();img=self.capture(token,region)
@@ -493,8 +525,39 @@ class App:
                     self.post(self.overlay_result,token,img,result)
                     token.wait(max(.15,period-(time.monotonic()-started)))
         self.launch_job(run,("Nakładka stabilna" if self.capture_stable else "Nakładka w trybie zgodności")+". Przywróć panel z paska zadań, aby zakończyć.")
+    def publish_pin(self,token,img,result):
+        if self.job is not token or token.is_set() or self.pin_requests is None:return
+        if result.overlay.getchannel("A").getbbox() is None:
+            self.pin_failed(token,"Brak nowych przetłumaczonych napisów.")
+            return
+        self.overlay_result(token,img,result)
+        self.progress.stop()
+        keys=self.hotkeys.registered if self.hotkeys else set()
+        shortcut="Ctrl+Alt+F8 – odśwież" if "refresh" in keys else "przycisk Odśwież na panelu"
+        stop="Ctrl+Alt+F9 – zatrzymaj" if "stop" in keys else "Zatrzymaj na panelu"
+        self.msg(f"Tłumaczenie przypięte • {shortcut} • {stop}.")
+    def pin_failed(self,token,error):
+        if self.job is not token or token.is_set():return
+        self.progress.stop()
+        suffix=" Poprzednie tłumaczenie pozostaje." if self.overlay_item is not None else " Kliknij Odśwież, aby spróbować ponownie."
+        self.msg("Nie odświeżono: "+error+suffix)
+        if self.overlay_item is None and self.root.state()=="iconic":self.root.deiconify()
+    def pin_hotkey(self,action):
+        if self.pin_requests is None or not self.job or self.job.is_set():return
+        if action=="refresh":self.refresh_pinned()
+        elif action=="stop":self.stop()
+    def refresh_pinned(self):
+        if self.pin_requests is None or not self.job or self.job.is_set():return
+        self.msg("Odświeżam przypięte tłumaczenie…")
+        self.progress.start(12)
+        if self.root.state()!="iconic":self.root.iconify()
+        self.pin_requests.request()
+    def release_pin(self):
+        if self.hotkeys:self.hotkeys.close()
+        self.hotkeys=None;self.pin_requests=None
     def stop(self):
         if self.job:self.job.set();self.msg("Zatrzymywanie…")
+        self.release_pin()
         self.drop_overlay()
         if self.root.state()=="iconic":self.root.deiconify()
     def save_image(self):
@@ -522,6 +585,7 @@ class App:
             messagebox.showinfo("OCR","Poczekaj na zakończenie instalacji pakietu Windows.",parent=self.root);return
         self.closing=True
         if self.job:self.job.set()
+        self.release_pin()
         self.drop_overlay()
         if self.thread and self.thread.is_alive():
             # Give cancellable OCR bridge a chance to release its child process / temp files.
@@ -579,6 +643,33 @@ def main():
             deadline=time.monotonic()+40
             while app.job and time.monotonic()<deadline:root.update();time.sleep(.03)
             assert ready and ready[0].lower().startswith("en"),ready
+            # Verify real GUI lifecycle of pinned translation with deterministic capture/results.
+            # OCR and internet translation are independently tested in native_integration.py.
+            assert app.mode.get()==MODE_PIN
+            saved_capture=app.capture;saved_process=app.process
+            captures=[]
+            test_frame=Image.new("RGB",(400,120),"#21364a")
+            def fake_capture(token,region):
+                captures.append(1);return test_frame
+            def fake_process(engine,translator,image,token,style,limit,on_progress=None):
+                return render(image,[Row(Line("Welcome",(50,35,280,80)),"Witaj" if len(captures)==1 else "Witajcie")])
+            app.capture=fake_capture;app.process=fake_process;app.consent=True
+            app.start_live(ready[0])
+            deadline=time.monotonic()+15
+            while app.overlay_item is None and app.job and time.monotonic()<deadline:root.update();time.sleep(.03)
+            assert app.overlay_item is not None and len(captures)==1
+            hold=time.monotonic()+.4
+            while time.monotonic()<hold:root.update();time.sleep(.03)
+            assert len(captures)==1,"Pinned overlay must not recapture autonomously"
+            previous=app.overlay_photo
+            app.refresh_pinned();deadline=time.monotonic()+15
+            while app.overlay_photo is previous and app.job and time.monotonic()<deadline:root.update();time.sleep(.03)
+            assert len(captures)==2 and app.overlay_photo is not previous
+            print("Pinned overlay held and refreshed only on demand; shortcuts registered:",sorted(app.hotkeys.registered) if app.hotkeys else [])
+            app.stop();deadline=time.monotonic()+10
+            while app.job and time.monotonic()<deadline:root.update();time.sleep(.03)
+            assert app.overlay is None and app.pin_requests is None and app.hotkeys is None
+            app.capture=saved_capture;app.process=saved_process
         print("Torstein Visual Translator UI initialized")
         root.destroy();return
     root.mainloop()

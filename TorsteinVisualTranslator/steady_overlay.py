@@ -26,7 +26,8 @@ def anchored(row,previous):
     return row
 
 class SteadyRows:
-    def __init__(self):
+    def __init__(self,persistent=False):
+        self.persistent=persistent
         self.committed=[]
         self.held=[]
     @property
@@ -48,6 +49,7 @@ class SteadyRows:
         for old in self.committed:
             if any(overlap(old.line.box,new.line.box)>=.55 for new in incoming):
                 continue
+            if self.persistent:keep.append(old);continue
             nearby=[row for row in rows if overlap(old.line.box,row.line.box)>=.55]
             # Do not keep old translations over a newly detected different text.
             if nearby:

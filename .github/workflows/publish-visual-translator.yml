@@ -1,11 +1,11 @@
 name: Torstein Visual Translator - Windows preview
 on:
   push:
-    branches: [torstein-visual-translator-preview-1.3]
+    branches: [torstein-visual-translator-preview-1.4]
     paths:
       - 'TorsteinVisualTranslator/**'
       - '.github/workflows/publish-visual-translator.yml'
-      - 'downloads/Torstein_Visual_Translator_1.3_Windows.zip'
+      - 'downloads/Torstein_Visual_Translator_1.4_Windows.zip'
   workflow_dispatch:
 permissions:
   contents: read
@@ -53,6 +53,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          unzip -tq Torstein_Visual_Translator_1.3_Windows.zip
-          sha256sum Torstein_Visual_Translator_1.3_Windows.zip > SHA256SUMS-Visual-Translator.txt
-          gh release create torstein-visual-translator-v1.3-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "Torstein Visual Translator 1.3 — Windows (preview)" --notes "Stabilna nakładka: pomijanie nakładki przy przechwytywaniu ekranu po kalibracji, stabilizacja wierszy OCR, zachowanie gotowych tłumaczeń i wymiana bitmapy bez kasowania elementu. Tryb zgodności po decyzji użytkownika. Testy Windows i stabilizacji. Wszystkie wcześniejsze funkcje zachowane. LiveLingo i dotychczasowe wydania pozostają bez zmian." Torstein_Visual_Translator_1.3_Windows.zip SHA256SUMS-Visual-Translator.txt
+          unzip -tq Torstein_Visual_Translator_1.4_Windows.zip
+          sha256sum Torstein_Visual_Translator_1.4_Windows.zip > SHA256SUMS-Visual-Translator.txt
+          gh release create torstein-visual-translator-v1.4-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "Torstein Visual Translator 1.4 — Windows (preview)" --notes "Stała nakładka bez cyklicznego skanowania, odświeżanie na żądanie, skróty Ctrl+Alt+F8/F9 i tryb na żywo zachowujący poprzednie tłumaczenia. Testy Windows, działania przypięcia i stabilizacji. Wszystkie wcześniejsze funkcje zachowane. LiveLingo i dotychczasowe wydania pozostają bez zmian." Torstein_Visual_Translator_1.4_Windows.zip SHA256SUMS-Visual-Translator.txt
