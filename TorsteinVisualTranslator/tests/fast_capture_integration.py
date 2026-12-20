@@ -13,7 +13,7 @@ print("WGC and Pillow explicit-window APIs present.")
 if "--probe" in sys.argv:
     import tkinter as tk
     from app import dpi_aware
-    from fast_capture import WindowTarget,WgcStream,PillowStream
+    from fast_capture import WindowTarget,WgcStream,PillowStream,bounds_candidates,match_bounds
     import ctypes
     dpi_aware()
     root=tk.Tk();root.title("Torstein direct capture probe");root.geometry("420x230+100+100");root.configure(bg="#3377bb")
@@ -31,7 +31,8 @@ if "--probe" in sys.argv:
                     if image is not None:
                         pixel=image.getpixel((image.width//2,image.height//2))
                         if max(abs(x-y) for x,y in zip(pixel,(51,119,187)))<12:
-                            print("Actual direct capture passed:",stream.name,image.size,pixel)
+                            rect=match_bounds(bounds_candidates(target),image.size)
+                            print("Actual direct capture passed:",stream.name,image.size,pixel,"geometry:",rect)
                             break
                     time.sleep(.06)
                 else:raise RuntimeError("No matching frame from virtual desktop")

@@ -48,15 +48,14 @@ def run_window(cancel,target,source,destination,ocr,style,publish,status):
                         capture_cancel.wait(.04);continue
                     if seq==last_seq and not recheck:
                         capture_cancel.wait(.04);continue
-                    last_seq=seq
                     digest=hashlib.blake2b(image.tobytes(),digest_size=12).digest()
                     if digest==last_digest and not recheck:
-                        next_read=now+.16;continue
+                        last_seq=seq;next_read=now+.16;continue
                     # A second read of a static changed frame tolerates an isolated OCR miss.
                     try:match_bounds(bounds_candidates(target),image.size)
                     except RuntimeError:
                         capture_cancel.wait(.15);continue
-                    recheck=digest!=last_digest;last_digest=digest
+                    last_seq=seq;recheck=digest!=last_digest;last_digest=digest
                     data=engine.recognize(image)
                     if capture_cancel.is_set():break
                     if (int(data["width"]),int(data["height"]))!=image.size:

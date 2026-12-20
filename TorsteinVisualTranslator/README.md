@@ -1,4 +1,4 @@
-# Torstein Visual Translator 1.5 — Windows (wersja testowa)
+# Torstein Visual Translator 1.5.1 — Windows (wersja testowa)
 
 Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyciu lokalnego Torstein OCR (Windows.Media.Ocr), tłumaczy go i umieszcza w obszarach wykrytych przez OCR.
 
@@ -24,7 +24,7 @@ Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyci
 4. Najnowsza klatka zastępuje poprzednią w pamięci, OCR pomija identyczne obrazy, a tłumaczenia wierszy są pobierane równolegle. Gotowe wiersze pojawiają się bez czekania na całość. Poprzednie napisy pozostają podczas oczekiwania na następne; po potwierdzonym zniknięciu tekstu nieaktualne napisy znikają. Nakładka nie jest okresowo ukrywana do przechwycenia.
 5. Przełączenie na inne okno ukrywa nakładkę; powrót ją przywraca. Ctrl+Alt+F9 kończy sesję (jeśli skrót dostępny); można także przywrócić panel i wybrać Zatrzymaj.
 
-Nie jest to tłumaczenie z zerową latencją: OCR i internet potrzebują czasu. Szybkość zależy od procesora, GPU, ilości tekstu oraz połączenia. WGC może wyświetlać systemową obwódkę przechwytywania. Ekskluzywny pełny ekran, chroniona zawartość i niektóre gry mogą blokować przechwytywanie lub nakładki. Skanowanych jest do 80 wierszy w wybranym oknie. Pozostałe tryby i funkcje z 1.4 są nadal dostępne.
+Nie jest to tłumaczenie z zerową latencją: OCR i internet potrzebują czasu. Szybkość zależy od procesora, GPU, ilości tekstu oraz połączenia. WGC może wyświetlać systemową obwódkę przechwytywania. Ekskluzywny pełny ekran, chroniona zawartość i niektóre gry mogą blokować przechwytywanie lub nakładki. Skanowanych jest do 80 wierszy w wybranym oknie. Pozostałe tryby i funkcje z 1.4 są nadal dostępne. W 1.5.1 dodatkowo dopasowano pozycję i rozmiar nakładki do obszaru klienta w trybie zgodności.
 
 ## Stała nakładka – bez cyklicznego skanowania
 

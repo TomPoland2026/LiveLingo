@@ -24,6 +24,8 @@ def _user():
     u.GetWindowTextLengthW.argtypes=[wintypes.HWND]
     u.GetWindowTextW.argtypes=[wintypes.HWND,wintypes.LPWSTR,ctypes.c_int]
     u.GetWindowRect.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.RECT)]
+    u.GetClientRect.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.RECT)]
+    u.ClientToScreen.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.POINT)]
     u.GetForegroundWindow.restype=wintypes.HWND
     u.SetForegroundWindow.argtypes=[wintypes.HWND]
     return u
@@ -73,6 +75,12 @@ def bounds_candidates(target):
     except (OSError,AttributeError):pass
     if u.GetWindowRect(target.hwnd,ctypes.byref(r)):
         bounds.append((r.left,r.top,r.right,r.bottom))
+    # Pillow's HWND capture can be the client area rather than the decorated frame.
+    if u.GetClientRect(target.hwnd,ctypes.byref(r)):
+        origin=wintypes.POINT(r.left,r.top)
+        end=wintypes.POINT(r.right,r.bottom)
+        if u.ClientToScreen(target.hwnd,ctypes.byref(origin)) and u.ClientToScreen(target.hwnd,ctypes.byref(end)):
+            bounds.append((origin.x,origin.y,end.x,end.y))
     bounds=[b for b in bounds if b[2]-b[0]>0 and b[3]-b[1]>0]
     if not bounds:raise RuntimeError("Nie można odczytać wymiarów okna.")
     return bounds
