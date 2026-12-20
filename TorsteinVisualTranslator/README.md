@@ -1,4 +1,4 @@
-# Torstein Visual Translator 1.2 — Windows (wersja testowa)
+# Torstein Visual Translator 1.3 — Windows (wersja testowa)
 
 Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyciu lokalnego Torstein OCR (Windows.Media.Ocr), tłumaczy go i umieszcza w obszarach wykrytych przez OCR.
 
@@ -30,10 +30,17 @@ Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyci
 - Tłumaczenie jest dopasowywane rozmiarem fontu do wykrytego wiersza. Bardzo długie tłumaczenia mogą być ciasne; pionowy i obrócony tekst nie są zoptymalizowane. Niska rozdzielczość może utrudnić OCR.
 - Obsługiwanych jest 21 języków tłumaczenia; rozpoznawanie wymaga odpowiedniego pakietu Windows. Tryb AUTO wykrywa język w serwisie tłumaczeń, ale model OCR nadal wybiera użytkownik.
 - Tłumaczenie wymaga Internetu. Publiczny endpoint Google Translate nie jest gwarantowaną usługą API i może zwrócić ograniczenie, błąd lub zostać zmieniony. W przypadku błędu tekst oryginalny nie jest zasłaniany. 
-- Nakładka pracuje na głównym monitorze, nie modyfikuje innych programów i nie nagrywa dźwięku. Niektóre gry, chronione materiały, ekskluzywny pełny ekran i aplikacje blokujące zrzuty mogą być niedostępne. Podczas skanowania nakładka jest na krótko ukrywana (możliwy efekt migotania). Opóźnienie zależy od liczby tekstów i sieci.
+- Nakładka pracuje na głównym monitorze, nie modyfikuje innych programów i nie nagrywa dźwięku. Niektóre gry, chronione materiały, ekskluzywny pełny ekran i aplikacje blokujące zrzuty mogą być niedostępne. W trybie stabilnym nakładka pozostaje widoczna podczas skanowania. Krótka kalibracja sprawdza, czy Windows potrafi przechwytywać obraz bez nakładki. Jeżeli nie, program zaproponuje tryb zgodności z chwilowym ukrywaniem nakładki (może migać); w trybie zgodności odstęp skanów wynosi co najmniej 1,5 s. Opóźnienie zależy od liczby tekstów i sieci.
 - Jednorazowe tłumaczenie obejmuje maks. 120 wierszy, skan na żywo maks. 40. Wybierz mniejszy obszar, jeśli tekstu jest więcej. Wyniki starszych tłumaczeń są chwilowo cache'owane w RAM.
 - Kamera to pojedyncze zdjęcie, a PDF – jedna strona jako obraz. Nie jest to edytor PDF ani transmisja wideo z kamery.
 - Wersja preview: rzeczywisty sprzęt kamery i zachowanie w poszczególnych grach wymagają lokalnych testów.
+
+## Zmiany w 1.3
+
+- Stabilna nakładka: na obsługiwanym Windows nie jest ukrywana przy przechwytywaniu ekranu. Jednorazowy test kolorów weryfikuje pomijanie nakładki przez zrzut.
+- Gotowe tłumaczenia pozostają widoczne w trakcie kolejnego tłumaczenia. Drobne zmiany współrzędnych OCR nie przesuwają napisu, a pojedynczy błąd rozpoznania nie usuwa go natychmiast.
+- Nie zmieniamy niezmienionych elementów nakładki, a obrazy napisów są wymieniane bez usuwania okna. Kolor tła nakładki pozostaje stabilny dla tego samego tekstu.
+- Jeśli przechwytywanie bez migania jest niedostępne, można świadomie wybrać starszy tryb zgodności.
 
 ## Zmiany w 1.2
 

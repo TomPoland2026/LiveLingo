@@ -13,6 +13,8 @@ from tkinter import ttk,filedialog,messagebox,simpledialog
 from PIL import Image,ImageTk,ImageGrab
 from native_ocr import NativeEngine
 from ocr_packages import matching_language,install_language
+from steady_overlay import SteadyRows
+from capture_mode import capture_screen,compositor_sync,color_matches,affinity,PROBE_BASE,PROBE_MARK
 from visual_core import LANGUAGES,Line,Row,Translator,normalize_lines,render,load_image
 
 BG="#101824";PANEL="#1a2636";FIELD="#253447";FG="#eef3fa";MUTED="#9db0c7";ACCENT="#66e4c5";KEY="#ff00ff"
@@ -44,8 +46,9 @@ def configure_overlay(w):
     u.SetWindowPos.argtypes=[ctypes.c_void_p,ctypes.c_void_p,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_uint]
     u.SetWindowPos(hwnd,ctypes.c_void_p(-1),0,0,0,0,0x0001|0x0002|0x0010|0x0020)
     if u.GetWindowLongW(hwnd,-20)&0x80020 != 0x80020:raise RuntimeError("Nie można włączyć bezpiecznej nakładki przepuszczającej kliknięcia.")
-    try:u.SetWindowDisplayAffinity(hwnd,0x11)
+    try:affinity(hwnd,0x11)
     except Exception:pass
+    return hwnd
 
 class Preview(ttk.Frame):
     def __init__(self,parent,title):
@@ -68,9 +71,9 @@ class Preview(ttk.Frame):
 
 class App:
     def __init__(self,root):
-        self.root=root;self.root.title("Torstein Visual Translator 1.2");self.root.geometry("1180x790");self.root.minsize(890,660)
+        self.root=root;self.root.title("Torstein Visual Translator 1.3");self.root.geometry("1180x790");self.root.minsize(890,660)
         self.root.configure(bg=BG);self.root.protocol("WM_DELETE_WINDOW",self.close)
-        self.events=queue.Queue();self.job=None;self.thread=None;self.live=False;self.region=None;self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None
+        self.events=queue.Queue();self.job=None;self.thread=None;self.live=False;self.region=None;self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None;self.overlay_item=None;self.overlay_digest=None;self.capture_stable=False;self.overlay_hwnd=None
         self.original=None;self.result=None;self.source_name="obraz";self.input_path=None;self.consent=False;self.installing=False;self.closing=False;self.selection=None;self.controls=[];self.pending_auto=False;self.load_serial=0
         self.build();self.root.after(25,self.dispatch);self.root.bind("<Map>",self.on_map,add="+")
     def build(self):
@@ -350,18 +353,62 @@ class App:
         w=self.overlay=tk.Toplevel(self.root);w.overrideredirect(True);w.attributes("-topmost",True)
         w.geometry(f"{r-x}x{b-y}+{x}+{y}");w.configure(bg=KEY);w.attributes("-transparentcolor",KEY);w.attributes("-alpha",self.opacity.get()/100)
         self.overlay_canvas=tk.Canvas(w,bg=KEY,highlightthickness=0,borderwidth=0);self.overlay_canvas.pack(fill="both",expand=True)
-        w.update_idletasks();configure_overlay(w)
+        w.update_idletasks();self.overlay_hwnd=configure_overlay(w)
+    def probe_capture(self):
+        """One short calibration: verify the background is captured instead of our overlay."""
+        w=self.overlay
+        if not w or sys.platform!="win32":return False
+        x,y,r,b=self.region
+        size=min(28,r-x-4,b-y-4)
+        if size<10:return False
+        sample=(x+2,y+2,x+2+size,y+2+size)
+        base=None;marker=None;ok=False
+        try:
+            w.withdraw()
+            base=tk.Toplevel(self.root);base.overrideredirect(True);base.attributes("-topmost",True)
+            base.configure(bg="#%02x%02x%02x"%PROBE_BASE);base.geometry(f"{size}x{size}+{sample[0]}+{sample[1]}")
+            base.lift();base.update_idletasks();compositor_sync()
+            time.sleep(.025)
+            baseline=capture_screen(sample)
+            if not color_matches(baseline,PROBE_BASE):return False
+            w.attributes("-alpha",1.0);w.deiconify();w.update_idletasks();self.overlay_hwnd=configure_overlay(w)
+            marker=self.overlay_canvas.create_rectangle(2,2,2+size,2+size,fill="#%02x%02x%02x"%PROBE_MARK,width=0)
+            # Verify the marker is actually on-screen with capture protection disabled.
+            # Otherwise a background-only capture could be a false positive if the overlay is hidden.
+            affinity(self.overlay_hwnd,0)
+            w.lift();w.update_idletasks();compositor_sync();time.sleep(.035)
+            visible=ImageGrab.grab(bbox=sample,include_layered_windows=True)
+            if not color_matches(visible,PROBE_MARK):return False
+            for mode in (0x11,0):
+                affinity(self.overlay_hwnd,mode)
+                w.lift();w.update_idletasks();compositor_sync();time.sleep(.025)
+                if color_matches(capture_screen(sample),PROBE_BASE):
+                    ok=True;break
+            return ok
+        except (OSError,tk.TclError,RuntimeError,AttributeError):
+            return False
+        finally:
+            if marker is not None:self.overlay_canvas.delete(marker)
+            if base is not None:base.destroy()
+            w.deiconify();w.attributes("-alpha",self.opacity.get()/100);w.update_idletasks()
+            # Preserve the affinity setting that passed the probe; never reset it on stable captures.
+            compositor_sync()
     def drop_overlay(self):
         if self.overlay:
             try:self.overlay.destroy()
             except tk.TclError:pass
-        self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None
+        self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None;self.overlay_item=None;self.overlay_digest=None;self.overlay_hwnd=None;self.capture_stable=False
     def overlay_result(self,token,img,result,partial=False):
         if self.job is not token or token.is_set() or not self.overlay:return
         # Magenta color key: all pixels outside recognized text remain genuinely transparent.
-        keyed=Image.new("RGBA",img.size,(255,0,255,255));keyed.alpha_composite(result.overlay)
-        self.overlay_photo=ImageTk.PhotoImage(keyed.convert("RGB"))
-        self.overlay_canvas.delete("all");self.overlay_canvas.create_image(0,0,image=self.overlay_photo,anchor="nw")
+        digest=hashlib.blake2b(result.overlay.tobytes(),digest_size=12).digest()
+        if digest!=self.overlay_digest:
+            # Replace the existing canvas item atomically; do not delete/recreate the overlay.
+            keyed=Image.new("RGBA",img.size,(255,0,255,255));keyed.alpha_composite(result.overlay)
+            photo=ImageTk.PhotoImage(keyed.convert("RGB"))
+            if self.overlay_item is None:self.overlay_item=self.overlay_canvas.create_image(0,0,image=photo,anchor="nw")
+            else:self.overlay_canvas.itemconfigure(self.overlay_item,image=photo)
+            self.overlay_photo=photo;self.overlay_digest=digest
         self.show_result(token,img,result,partial)
     def capture(self,token,region):
         event=threading.Event();box={}
@@ -371,17 +418,24 @@ class App:
             if self.root.state()!="iconic":
                 self.msg("Nakładka aktywna. Zminimalizuj panel, aby kontynuować skanowanie, lub kliknij Zatrzymaj.")
                 box["paused"]=True;event.set();return
+            if self.capture_stable:
+                try:box["image"]=capture_screen(region)
+                except Exception as e:box["error"]=e
+                finally:event.set()
+                return
+            # Compatibility fallback is explicit: a short capture with the overlay hidden.
             if self.overlay:self.overlay.withdraw()
             def take():
                 try:
-                    if not token.is_set():box["image"]=ImageGrab.grab(bbox=region)
+                    if not token.is_set():
+                        compositor_sync();box["image"]=capture_screen(region)
                 except Exception as e:box["error"]=e
                 finally:
                     if self.overlay and not token.is_set():
                         try:self.overlay.deiconify();self.overlay.update_idletasks();configure_overlay(self.overlay)
                         except Exception as e:box["error"]=e
                     event.set()
-            self.root.after(75,take)
+            self.root.after(20,take)
         self.post(begin)
         while not event.wait(.1):
             if token.is_set():return None
@@ -402,23 +456,43 @@ class App:
         if not self.allow():return
         source,target,ocr,style=self.settings();ocr=checked_tag;region=self.region;period=float(self.interval.get().split()[0].replace(",","."))
         try:
-            self.make_overlay();self.live=True;self.input_path=None;self.source_name="ekran";self.root.iconify()
+            self.make_overlay()
+            self.capture_stable=self.probe_capture()
+            if not self.capture_stable:
+                if not messagebox.askyesno("Tryb zgodności","Nie udało się potwierdzić przechwytywania bez ukrywania nakładki. Czy użyć trybu zgodności? Może on powodować krótkie miganie.",parent=self.root):
+                    self.drop_overlay();return
+                period=max(1.5,period)
+            self.live=True;self.input_path=None;self.source_name="ekran";self.root.iconify()
         except Exception as e:self.drop_overlay();self.live=False;messagebox.showerror("Nakładka",str(e));return
         def run(token):
             translator=Translator(source,target);last=None;last_error=False;retry_at=0.0
+            steady=SteadyRows();tiles={}
             with NativeEngine(ocr,token) as engine:
                 while not token.is_set():
                     started=time.monotonic();img=self.capture(token,region)
                     if img is None:
                         token.wait(.3);continue
                     digest=hashlib.blake2b(img.tobytes(),digest_size=12).digest()
-                    if digest==last and (not last_error or started<retry_at):
+                    if digest==last and not steady.needs_followup and (not last_error or started<retry_at):
                         token.wait(period);continue
-                    result=self.process(engine,translator,img,token,style,40,lambda r:self.post(self.overlay_result,token,img,r,True))
-                    last=digest;last_error=any(row.error for row in result.rows);retry_at=time.monotonic()+8
+                    data=engine.recognize(img)
+                    if (int(data["width"]),int(data["height"]))!=img.size:raise RuntimeError("Silnik OCR zwrócił niezgodny rozmiar obrazu.")
+                    lines=normalize_lines(data["lines"],img.size)
+                    def partial(rows,skipped):
+                        if not token.is_set():
+                            visible=steady.partial(rows)
+                            result=render(img,visible,style,skipped,tile_cache=tiles)
+                            # Text export still uses the real current OCR rows, not lingering overlays.
+                            result.rows=rows
+                            self.post(self.overlay_result,token,img,result,True)
+                    rows,skipped=translator.rows(lines,token,40,partial)
+                    visible=steady.complete(rows)
+                    result=render(img,visible,style,skipped,tile_cache=tiles)
+                    result.rows=rows
+                    last=digest;last_error=any(row.error for row in rows);retry_at=time.monotonic()+8
                     self.post(self.overlay_result,token,img,result)
                     token.wait(max(.15,period-(time.monotonic()-started)))
-        self.launch_job(run,"Nakładka aktywna. Przywróć panel z paska zadań, aby zakończyć.")
+        self.launch_job(run,("Nakładka stabilna" if self.capture_stable else "Nakładka w trybie zgodności")+". Przywróć panel z paska zadań, aby zakończyć.")
     def stop(self):
         if self.job:self.job.set();self.msg("Zatrzymywanie…")
         self.drop_overlay()
@@ -483,7 +557,22 @@ def main():
         assert screen_calls==[True]
         app.auto_screen.set(True);app.start_live=real_live
         if sys.platform=="win32":
-            app.region=(80,80,480,200);app.make_overlay();root.update_idletasks();app.drop_overlay()
+            app.region=(80,80,480,200);app.make_overlay();root.update_idletasks()
+            stable=app.probe_capture()
+            print("Visible overlay excluded from screen capture:",stable)
+            # Verify redraws use the same canvas item, including identical subsequent frames.
+            test_token=threading.Event();app.job=test_token
+            overlay_img=Image.new("RGB",(400,120),"#21364a")
+            overlay_render=render(overlay_img,[Row(Line("Welcome",(50,35,280,80)),"Witaj")])
+            app.overlay_result(test_token,overlay_img,overlay_render)
+            first_item=app.overlay_item;first_photo=app.overlay_photo
+            app.overlay_result(test_token,overlay_img,overlay_render)
+            assert app.overlay_item==first_item and app.overlay_photo is first_photo
+            changed=render(overlay_img,[Row(Line("Welcome",(50,35,280,80)),"Witajcie")])
+            app.overlay_result(test_token,overlay_img,changed)
+            assert app.overlay_item==first_item and app.overlay_photo is not first_photo
+            app.job=None;app.drop_overlay()
+            print("Stable canvas redraw passed")
             # Verify real Windows language discovery and the UI callback before starting a capture.
             ready=[]
             app.check_language(ready.append)

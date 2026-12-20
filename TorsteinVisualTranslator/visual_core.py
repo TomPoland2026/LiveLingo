@@ -102,17 +102,24 @@ def draw_fitted(text,w,h,color):
     tile.alpha_composite(raw,(max(0,(w-raw.width)//2),max(0,(h-raw.height)//2)))
     return tile
 
-def render(source,rows,style="auto",skipped=0):
+def render(source,rows,style="auto",skipped=0,tile_cache=None):
     """Transparent overlay touches only OCR boxes; original pixels elsewhere are unchanged."""
     img=source.convert("RGB");overlay=Image.new("RGBA",img.size,(0,0,0,0))
     for row in rows:
         result=row.translation.strip()
         if row.error or not result or result.casefold()==row.line.text.strip().casefold():continue
         box=padded_box(row.line.box,img.size);x,y,r,b=box;w=r-x;h=b-y
-        bg=(22,27,35) if style=="dark" else (248,248,248) if style=="light" else sample_color(img,box)
-        # Exact chroma key would cut a hole in a live window; avoid it.
-        if bg==(255,0,255):bg=(254,0,255)
-        tile=Image.new("RGBA",(w,h),(*bg,255));tile.alpha_composite(draw_fitted(result,w,h,text_color(bg)))
+        cache_key=(box,result,style)
+        tile=tile_cache.get(cache_key) if tile_cache is not None else None
+        if tile is None:
+            bg=(22,27,35) if style=="dark" else (248,248,248) if style=="light" else sample_color(img,box)
+            # Exact chroma key would cut a hole in a live window; avoid it.
+            if bg==(255,0,255):bg=(254,0,255)
+            tile=Image.new("RGBA",(w,h),(*bg,255));tile.alpha_composite(draw_fitted(result,w,h,text_color(bg)))
+            if tile_cache is not None:
+                # Bound memory even for very large regions.
+                if len(tile_cache)>=160:tile_cache.clear()
+                if w*h<=500_000:tile_cache[cache_key]=tile
         overlay.alpha_composite(tile,(x,y))
     combined=Image.alpha_composite(img.convert("RGBA"),overlay).convert("RGB")
     return Rendered(combined,overlay,list(rows),skipped)
