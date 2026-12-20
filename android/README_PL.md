@@ -1,3 +1,11 @@
+# LiveLingo Mobile 1.11 – anty-pętla lektora
+W odczycie głosowym włączone jest domyślnie **Nie czytaj powtórzeń (anty-pętla)**.
+Lektor zachowuje ostatnie odczyty przez 10 s dla krótkich i 30 s dla dłuższych powtórzeń. Kolejne identyczne fragmenty przedłużają blokadę. Tekst z inną liczbą, negacją albo treścią jest czytany.
+Filtr rozpoznaje też powielone fragmenty wewnątrz jednego tłumaczenia; napisy i pełna historia nie są modyfikowane. W dźwięku telefonu dodatkowo wykrywany jest dokładny powrót tłumaczenia w przeciwnym kierunku.
+Po odczekaniu lub zmianie krótkiej wypowiedzi lektor może ponownie odczytać identyczne słowa. Możesz wyłączyć filtr, jeśli celowo ćwiczysz powtarzanie.
+Funkcja działa lokalnie i zachowuje tryb ciągły, Turbo, modele offline, nakładkę, pliki napisów i OCR.
+APK to osobna wersja testowa. Przy pierwszym uruchomieniu przygotuj modele i nadaj uprawnienia. Mikrofon i ciągły lektor: użyj słuchawek.
+
 # LiveLingo Mobile 1.10 – tryb ciągły
 W Ustawieniach włącz **Tryb ciągły – bez przerw w nasłuchu**. Wybierz 1,5 s lub 2 s oraz Rozmowa PL ↔ EN.
 Osobny wątek czyta dźwięk, a bufor przekazuje ramki do rozpoznawania. Tłumaczenia są odczytywane kolejno.

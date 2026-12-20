@@ -205,9 +205,9 @@ public class CaptureService extends Service {
         Session.translated(this,caption,result);
         if(stopping.get()||Session.switching||continuous&&!Session.continuousVoiceAllowed)return;
         if(conversation&&Session.conversation&&dst.equals(conversationPair.destination(caption.sourceLanguage))){
-            output.autoSpeakConversation(caption.source,caption.sourceLanguage,result,dst);
+            output.autoSpeakConversation(caption.source,caption.sourceLanguage,result,dst,caption.end,playback);
         }else if(!conversation&&("auto".equals(Session.activeSource)||Session.activeSource.equals(caption.sourceLanguage))&&Session.activeTarget.equals(dst)){
-            output.autoSpeak(result,dst);
+            output.autoSpeak(caption.source,caption.sourceLanguage,result,dst,caption.end,playback);
         }
     }
     private void submit(Translator translator,ThreadPoolExecutor queue,long start,long end,String text,String src,String dst){Session.Caption caption=Session.append(this,start,end,text,src,dst);if(translator==null){publish(caption,text,dst);return;}try{queue.execute(()->{try{String result=Tasks.await(translator.translate(text),15,TimeUnit.SECONDS);publish(caption,result,dst);}catch(Exception e){if(!Session.switching)Session.status="Błąd tłumaczenia fragmentu. Zachowano oryginał.";}});}catch(RejectedExecutionException e){Session.status="Tłumaczenie nie nadąża. Zachowano tekst oryginalny.";}}

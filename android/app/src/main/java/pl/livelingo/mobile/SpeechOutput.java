@@ -16,9 +16,11 @@ final class SpeechOutput {
     private TextToSpeech tts;private boolean ready,initializing;private long sequence;
     private volatile String currentId;private final SpeechSequence.Queue queue=new SpeechSequence.Queue();private SpeechSequence activePhrase;private volatile boolean pendingConversationVoice;private File currentWave;private boolean directFallback;
     private volatile Playback player;private String voiceWarning="";
+    private final VoiceRepeatFilter repeats=new VoiceRepeatFilter();
+    volatile boolean suppressRepeats;volatile String repeatStatus="";
     volatile boolean automatic;volatile boolean fastVoice;volatile boolean translationOnly;volatile float rate,volume;volatile String status="Odczyt wyłączony";private volatile boolean speaking;private volatile long microphoneGuardUntil;
     private SpeechOutput(Context ctx){
-        context=ctx;preferences=ctx.getSharedPreferences("voice",Context.MODE_PRIVATE);automatic=preferences.getBoolean("enabled",false);fastVoice=preferences.getBoolean("fastVoice",false);translationOnly=preferences.getBoolean("conversation_translation_only_v16",true);rate=preferences.getFloat("rate",1f);
+        context=ctx;preferences=ctx.getSharedPreferences("voice",Context.MODE_PRIVATE);automatic=preferences.getBoolean("enabled",false);fastVoice=preferences.getBoolean("fastVoice",false);suppressRepeats=preferences.getBoolean("suppressRepeats",true);translationOnly=preferences.getBoolean("conversation_translation_only_v16",true);rate=preferences.getFloat("rate",1f);
         float previous=preferences.getFloat("volume",1f);
         // Keep intentional attenuation/mute. Upgrade the old maximum to a moderate boost.
         if(!preferences.getBoolean("boost_v12",false)){volume=VoiceWave.clampVolume(previous>=0.99f?1.5f:previous);preferences.edit().putFloat("volume",volume).putBoolean("boost_v12",true).apply();}
@@ -35,18 +37,34 @@ final class SpeechOutput {
             if(enable&&automatic&&!speaking){status="Odczyt automatyczny włączony";ensureInitialized();}
             else if(!automatic&&!speaking)status="Odczyt automatyczny wyłączony";});
     }
-    void autoSpeak(String text,String language){if(!automatic||text==null||text.trim().isEmpty())return;main.post(()->{if(!automatic||!Session.active||!language.equals(Session.activeTarget)||Session.switching)return;enqueue(new SpeechSequence(text,language,true),false);});}
+    void configureRepeats(boolean enabled){suppressRepeats=enabled;preferences.edit().putBoolean("suppressRepeats",enabled).apply();main.post(()->{repeats.clear();repeatStatus="";});}
+    void autoSpeak(String original,String source,String text,String language,long end,boolean echo){if(!automatic||text==null||text.trim().isEmpty())return;main.post(()->{if(!automatic||!Session.active||!language.equals(Session.activeTarget)||Session.switching)return;enqueueAutomatic(original,source,text,language,end,echo,false);});}
+    private void enqueueAutomatic(String original,String source,String translation,String target,long end,boolean echo,boolean conversation){
+        if(Session.continuous&&!Session.continuousVoiceAllowed)return;
+        VoiceRepeatFilter.Decision decision=null;String voiceText=translation;String voiceOriginal=original;
+        if(suppressRepeats){
+            decision=repeats.check(original,translation,source,target,end,echo);
+            if(decision.text.isEmpty()){
+                if(!decision.reason.equals("empty"))repeatStatus="Anty-pętla: pominięto "+repeats.skipped()+" powtórzeń lektora.";
+                return;
+            }
+            if(decision.trimmed)repeatStatus="Anty-pętla: skrócono powtarzający się fragment.";
+            voiceText=decision.text;
+            if(conversation&&!translationOnly)voiceOriginal=VoiceRepeatFilter.collapseBlocks(original);
+        }
+        SpeechSequence phrase=conversation?SpeechSequence.conversation(voiceOriginal,source,voiceText,target,true,translationOnly):new SpeechSequence(voiceText,target,true);
+        if(phrase!=null&&enqueue(phrase,false)&&decision!=null)repeats.accepted(decision);
+    }
     void configureFastVoice(boolean enabled){fastVoice=enabled;preferences.edit().putBoolean("fastVoice",enabled).apply();}
     void configureConversationReading(boolean onlyTranslation){
         translationOnly=onlyTranslation;
         preferences.edit().putBoolean("conversation_translation_only_v16",onlyTranslation).apply();
     }
-    void autoSpeakConversation(String original,String source,String translation,String target){
+    void autoSpeakConversation(String original,String source,String translation,String target,long end,boolean echo){
         if(!automatic)return;
         main.post(()->{
             if(!automatic||!Session.active||!Session.conversation||Session.switching||target==null||!target.equals(Session.conversationPair.destination(source)))return;
-            SpeechSequence group=SpeechSequence.conversation(original,source,translation,target,true,translationOnly);
-            if(group!=null)enqueue(group,false);
+            enqueueAutomatic(original,source,translation,target,end,echo,true);
         });
     }
     void readConversationNow(String original,String source,String translation,String target){
@@ -57,7 +75,7 @@ final class SpeechOutput {
     }
     void readNow(String text,String language){if(text==null||text.trim().isEmpty()){status="Brak przetłumaczonego tekstu do odczytu";return;}main.post(()->enqueue(new SpeechSequence(text,language,false),true));}
     void test(String language){Locale locale=Locale.forLanguageTag(language);String phrase;switch(locale.getLanguage()){case "pl":phrase="Witaj! To jest test odczytu polskich napisów i nowego wzmocnienia głosu. Możesz teraz zmienić głośność suwakiem.";break;case "de":phrase="Hallo! Dies ist ein Test der Sprachausgabe.";break;case "es":phrase="Hola. Esta es una prueba de voz.";break;case "fr":phrase="Bonjour. Ceci est un test de lecture.";break;case "uk":phrase="Привіт! Це перевірка читання тексту.";break;case "it":phrase="Ciao, questa è una prova della voce.";break;default:phrase=locale.getDisplayLanguage(locale);if(language.equals("en"))phrase="Hello! This is a translated subtitles volume test. Move the slider to adjust my voice.";}readNow(phrase,language);}
-    void stop(){main.post(this::stopInternal);}
+    void stop(){main.post(()->{stopInternal();repeats.clear();repeatStatus="";});}
     boolean readingNow(){return speaking||pendingConversationVoice;}
     boolean microphoneGuard(){return readingNow()||SystemClock.elapsedRealtime()<microphoneGuardUntil;}
     private void stopInternal(){
@@ -67,7 +85,7 @@ final class SpeechOutput {
         discardWave();speaking=false;microphoneGuardUntil=SystemClock.elapsedRealtime()+350;status=automatic?"Odczyt automatyczny włączony":"Odczyt automatyczny wyłączony";
     }
     private void discardWave(){File f=currentWave;currentWave=null;if(f!=null)f.delete();}
-    private void enqueue(SpeechSequence phrase,boolean interrupt){if(Session.active&&Session.continuous&&!Session.continuousVoiceAllowed){status="Tryb ciągły: tylko napisy. Użyj słuchawek do lektora.";return;}if(interrupt)stopInternal();if(!SpeechSequence.valid(phrase.text,phrase.language)){status="Język napisu nieznany. Wybierz język docelowy.";return;}if(!queue.offer(phrase,Session.active&&Session.continuous&&phrase.automatic)){status="Lektor nie nadąża – tekst pozostaje w historii.";return;}if(phrase.conversation)pendingConversationVoice=true;if(!ready){ensureInitialized();return;}if(!speaking)playNext();}
+    private boolean enqueue(SpeechSequence phrase,boolean interrupt){if(Session.active&&Session.continuous&&!Session.continuousVoiceAllowed){status="Tryb ciągły: tylko napisy. Użyj słuchawek do lektora.";return false;}if(interrupt)stopInternal();if(!SpeechSequence.valid(phrase.text,phrase.language)){status="Język napisu nieznany. Wybierz język docelowy.";return false;}if(!queue.offer(phrase,Session.active&&Session.continuous&&phrase.automatic)){status="Lektor nie nadąża – tekst pozostaje w historii.";return false;}if(phrase.conversation)pendingConversationVoice=true;if(!ready){ensureInitialized();return true;}if(!speaking)playNext();return true;}
     private static AudioAttributes mediaAttributes(){return new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE).build();}
     private void ensureInitialized(){
         if(ready||initializing)return;initializing=true;status="Uruchamianie syntezy mowy…";

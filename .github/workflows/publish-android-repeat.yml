@@ -1,0 +1,75 @@
+name: LiveLingo Android Anti-Repeat Voice
+on:
+  push:
+    branches: [livelingo-android-anti-repeat-preview-1.11]
+    paths:
+      - 'android/**'
+      - '.github/workflows/publish-android-repeat.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile and run existing Android regression tests plus OCR history
+        working-directory: android
+        shell: bash
+        run: |
+          mkdir -p /tmp/livelingo-tests
+          J=app/src/main/java/pl/livelingo/mobile
+          SDK="$ANDROID_HOME/platforms/android-35/android.jar"
+          javac -encoding UTF-8 -cp "$SDK" -d /tmp/livelingo-tests "$J"/{AutoLanguage,ConversationPair,Languages,OverlayPlacement,Session,SpeechSequence,VoiceWave,SubtitleDocument,OcrHistory,OfflinePolicy,FastTiming,ContinuousBuffer,VoiceRepeatFilter}.java tests/*.java
+          for T in AutoLanguageTests ConversationTests LanguageTests OverlayPlacementTests TranslationOnlyTests VoiceWaveTests SubtitleDocumentTests OcrHistoryTests OfflinePolicyTests FastTimingTests ContinuousTests VoiceRepeatTests; do
+            java -cp "/tmp/livelingo-tests:$SDK" pl.livelingo.mobile.$T
+          done
+      - name: Build separate APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug -PrepeatPreview
+      - name: Verify signature and package identity
+        run: |
+          mkdir -p downloads
+          cp android/app/build/outputs/apk/debug/app-debug.apk downloads/LiveLingo_Mobile_1.11.0_Anti_Repeat.apk
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs downloads/LiveLingo_Mobile_1.11.0_Anti_Repeat.apk
+          AAPT=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
+          "$AAPT" dump badging downloads/LiveLingo_Mobile_1.11.0_Anti_Repeat.apk | grep "^package: name='pl.livelingo.auto14.repeat'"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: repeat-android-apk
+          path: downloads/LiveLingo_Mobile_1.11.0_Anti_Repeat.apk
+          compression-level: 0
+          retention-days: 7
+  publish:
+    needs: [android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: repeat-android-apk
+          path: downloads
+      - name: Publish Android preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p downloads
+          (cd android && zip -qr ../downloads/LiveLingo_Mobile_1.11.0_Android_Studio.zip . -x '*/build/*' '.gradle/*')
+          cd downloads
+          unzip -tq LiveLingo_Mobile_1.11.0_Android_Studio.zip
+          sha256sum LiveLingo_Mobile_1.11.0_Anti_Repeat.apk LiveLingo_Mobile_1.11.0_Android_Studio.zip > SHA256SUMS-LiveLingo-Android-1.11.txt
+          gh release create v1.11.0-android-anti-repeat-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "LiveLingo Android 1.11 — anty-pętla lektora" --notes "Android: filtr powtórzeń, pamięć lektora, wykrywanie zapętlonych fragmentów i dokładnego echa. Zachowano historię, tryb ciągły, Turbo, modele offline, nakładkę, OCR i SRT. Osobny APK testowy instaluje się obok starszych wersji. PC 1.6 dostępny w poprzednim wydaniu. Pierwsze uruchomienie wymaga przygotowania modeli." LiveLingo_Mobile_1.11.0_Anti_Repeat.apk LiveLingo_Mobile_1.11.0_Android_Studio.zip SHA256SUMS-LiveLingo-Android-1.11.txt
