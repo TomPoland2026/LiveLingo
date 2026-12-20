@@ -35,8 +35,9 @@ with NativeEngine("auto",timeout=8,script="SilentBridge.ps1") as engine:
             samples=[]
             for _ in range(5):
                 start=time.monotonic()
-                response=engine._request({"action":"window","hwnd":hwnd,"pid":p.pid,"bounds":rect})
+                response=engine._request({"action":"window","hwnd":hwnd,"pid":p.pid,"bounds":rect,"debug":True})
                 labels=direct_lines(response["lines"],rect)
+                if not labels:print("BRIDGE DIAGNOSTICS",response, "bounds",rect,flush=True)
                 samples.append(time.monotonic()-start)
                 if any("Open the door"==line.text for line in labels):break
                 time.sleep(.1)
