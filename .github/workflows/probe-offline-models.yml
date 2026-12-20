@@ -28,11 +28,20 @@ jobs:
           '@ | Set-Content -Encoding ascii requirements.txt
           python -m pip --isolated install --require-hashes --no-deps --only-binary=:all: -r requirements.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Resolve tokenizer wheels and hashes
+        run: |
+          python -m pip download --only-binary=:all: --dest wheels sacremoses==0.1.1 subword-nmt==0.3.8
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem wheels | ForEach-Object { Write-Output ("WHEEL_HASH " + $_.Name + " " + (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()) }
+          python -m pip install --no-index --find-links wheels sacremoses==0.1.1 subword-nmt==0.3.8
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Download pinned mirror model packages and test native inference
         run: |
           @'
           import hashlib, json, pathlib, tempfile, urllib.request, zipfile, shutil
           import ctranslate2, sentencepiece
+          from sacremoses import MosesPunctNormalizer, MosesTokenizer, MosesDetokenizer
+          from subword_nmt.apply_bpe import BPE
           for pair, text in [('en_pl','Good morning. Welcome to the game.'), ('pl_en','Dzień dobry. Otwórz drzwi.')]:
               with tempfile.TemporaryDirectory() as d:
                   root=pathlib.Path(d)
@@ -54,7 +63,9 @@ jobs:
                       print('MODEL_METADATA',pair,archive.read(meta[0]).decode(),flush=True)
                       files=[x for x in paths if x.startswith(prefix+'model/') and not x.endswith('/')]
                       print('MODEL_FILES',pair,files,flush=True)
-                      chosen=files+[prefix+'sentencepiece.model']
+                      print('ARCHIVE_FILES',paths,flush=True)
+                      tokname='sentencepiece.model' if prefix+'sentencepiece.model' in paths else 'bpe.model'
+                      chosen=files+[prefix+tokname]
                       for name in chosen:
                           rel=pathlib.PurePosixPath(name[len(prefix):])
                           assert not rel.is_absolute() and '..' not in rel.parts and not any(':' in p or chr(92) in p for p in rel.parts)
@@ -62,11 +73,19 @@ jobs:
                           assert archive.getinfo(name).file_size<300*1024*1024
                           with archive.open(name) as src,path.open('wb') as dst:shutil.copyfileobj(src,dst)
                   model=ctranslate2.Translator(str(root/'model'),device='cpu',compute_type='int8',intra_threads=2)
-                  sp=sentencepiece.SentencePieceProcessor(model_file=str(root/'sentencepiece.model'))
-                  result=sp.decode(model.translate_batch([sp.encode(text,out_type=str)],beam_size=2,replace_unknowns=True)[0].hypotheses[0])
+                  if tokname=='sentencepiece.model':
+                      sp=sentencepiece.SentencePieceProcessor(model_file=str(root/tokname))
+                      tokens=sp.encode(text,out_type=str)
+                      decode=sp.decode
+                  else:
+                      src,dst=pair.split('_')
+                      with (root/tokname).open(encoding='utf-8') as codes:bpe=BPE(codes)
+                      tokens=bpe.segment_tokens(MosesTokenizer(src).tokenize(MosesPunctNormalizer(src).normalize(text)))
+                      decode=lambda tokens:MosesDetokenizer(dst).detokenize(' '.join(tokens).replace('@@ ','').split(' '))
+                  result=decode(model.translate_batch([tokens],beam_size=2,replace_unknowns=True)[0].hypotheses[0])
                   print('MODEL_TRANSLATED',pair,repr(result),flush=True)
                   assert result and result.lower()!=text.lower()
-                  del model,sp
+                  del model
           '@ | Set-Content -Encoding utf8 probe_models.py
           python probe_models.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
