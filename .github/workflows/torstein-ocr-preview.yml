@@ -1,0 +1,61 @@
+name: Torstein OCR Windows verification and preview
+on:
+  push:
+    branches: [torstein-ocr-preview-1.0]
+    paths:
+      - 'TorsteinOCR/**'
+      - '.github/workflows/torstein-ocr-preview.yml'
+      - 'downloads/Torstein_OCR_1.0_Windows.zip'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Parse all PowerShell source files
+        shell: powershell
+        working-directory: TorsteinOCR
+        run: |
+          $ErrorActionPreference='Stop'
+          Get-ChildItem -Recurse -Include *.ps1,*.psm1 | ForEach-Object {
+            $tokens=$null; $errs=$null
+            $ast=[System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errs)
+            if($errs){$errs | Format-List | Out-String | Write-Host; throw "Parse failed: $($_.Name)"}
+          }
+      - name: Verify native OCR availability
+        shell: powershell
+        working-directory: TorsteinOCR
+        run: |
+          Import-Module .\OcrEngine.psm1 -Force
+          $langs=@(Get-TorsteinLanguages)
+          $langs | Format-Table
+          if(-not ($langs | Where-Object Tag -like 'en-*')){
+            Add-WindowsCapability -Online -Name 'Language.OCR~~~en-US~0.0.1.0' -ErrorAction Stop
+          }
+      - name: OCR image, large image, PDF and GUI initialization
+        working-directory: TorsteinOCR
+        shell: powershell
+        run: |
+          & .\tests\Smoke.ps1
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish separate preview, keep main and latest stable untouched
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd downloads
+          unzip -tq Torstein_OCR_1.0_Windows.zip
+          sha256sum Torstein_OCR_1.0_Windows.zip > SHA256SUMS-Torstein-OCR.txt
+          gh release create torstein-ocr-v1.0-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "Torstein OCR 1.0 – Windows (preview)" --notes "Samodzielny program Torstein OCR, bez Tesseracta i Pythona. Native Windows OCR, obrazy, PDF, schowek, ekran, napisy, lektor, tłumaczenie online i eksport. Wymaga zainstalowanych języków OCR Windows. Kamera i przechwytywanie rzeczywistego pulpitu zależą od sprzętu i nie są objęte CI. LiveLingo i Android pozostają bez zmian. Wypakuj ZIP i uruchom START.bat." Torstein_OCR_1.0_Windows.zip SHA256SUMS-Torstein-OCR.txt
