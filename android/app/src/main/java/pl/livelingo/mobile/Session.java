@@ -11,6 +11,7 @@ final class Session {
     static volatile boolean active=false, preparing=false, captureReady=false, switching=false;
     static volatile String detectedSource="";
     static volatile boolean conversation=false;
+    static volatile boolean continuous=false,continuousVoiceAllowed=false;
     static volatile ConversationPair conversationPair=ConversationPair.from("en,pl");
     static String directionDisplay(){if(conversation)return (detectionUncertain?"~ ":"")+conversationPair.direction(detectedSource);return sourceDisplay()+" → "+activeTarget.toUpperCase(Locale.ROOT);}
     static synchronized Caption displayedCaption(){return displayedIndex>=0&&displayedIndex<captions.size()?captions.get(displayedIndex):null;}

@@ -1,3 +1,41 @@
+# LiveLingo Mobile 1.10 – tryb ciągły
+W Ustawieniach włącz **Tryb ciągły – bez przerw w nasłuchu**. Wybierz 1,5 s lub 2 s oraz Rozmowa PL ↔ EN.
+Osobny wątek czyta dźwięk, a bufor przekazuje ramki do rozpoznawania. Tłumaczenia są odczytywane kolejno.
+Dźwięk telefonu: lektor nie jest przechwytywany przez aplikację. Mikrofon: do lektora używaj słuchawek i zaznacz ich opcję; w przeciwnym razie są tylko napisy.
+Przy przeciążeniu bufor i kolejka są ograniczone; oryginalny i przetłumaczony tekst pozostają w historii, jeśli zostały rozpoznane.
+Tryb może działać online lub offline po przygotowaniu modeli. Tryby Turbo i klasyczne są dostępne po wyłączeniu przełącznika.
+APK testowy ma odrębny identyfikator pakietu; modele i uprawnienia trzeba przygotować ponownie.
+
+# Turbo – szybsze tłumaczenie mowy
+
+W Ustawieniach wybierz fragment **1,5 s – TURBO** (domyślny) lub **2 s – szybko**.
+AUTO i rozmowa dwukierunkowa kończą krótką frazę po ok. 350 ms ciszy, a limit
+długości wynosi 1,5/2 s zamiast dawnego minimum 4 s. Na urządzeniach z co najmniej
+czterema rdzeniami rozpoznawanie języków AUTO jest równoległe w Turbo.
+Nadal dostępne są ustawienia 4/6/8 s dla dłuższych wypowiedzi.
+Szybki lektor używa bezpośredniej syntezy zamiast zapisu WAV, ale wtedy głośność
+jest ograniczona do 100%; tryb wzmocnienia 100–300% pozostaje przy wyłączonej opcji
+Szybki lektor. Suwak tempa jest niezależny. Opcja Słuchawki pozwala tłumaczyć
+w trakcie czytania, z mikrofonu wyłącznie w słuchawkach, aby uniknąć sprzężenia.
+Krótsze frazy mogą obniżyć dokładność. Czasy są docelowymi granicami segmentu,
+nie gwarantowanym całkowitym opóźnieniem tłumaczenia.
+
+# LiveLingo Mobile 1.9 – tryb tylko offline
+
+W nowej karcie **Modele offline** kliknij **Przygotuj offline EN ↔ PL**.
+Jednorazowo pobierane są lokalne modele Vosk (mowa) i ML Kit (tłumaczenie).
+Po pobraniu aplikacja sprawdza obydwa kierunki i włącza **Tylko offline**.
+**Sprawdź lokalne tłumaczenie EN ↔ PL** pozwala przeprowadzić test także w trybie samolotowym.
+Tryb ścisły blokuje automatyczne pobieranie modeli przy uruchamianiu tłumacza mowy,
+OCR ekranu, zdjęć/PDF i plików napisów. Brakujący model zgłasza błąd zamiast pobierać go
+w tle. Dla innych języków użyj dotychczasowych przycisków pobierania lub przycisku
+**Pobierz modele tekstu** w narzędziach OCR i napisów. Przy AUTO przygotowanie modeli
+tekstu pobiera EN/PL i język docelowy; pozostałe języki trzeba przygotować osobno.
+ML Kit wykonuje tłumaczenie na telefonie po pobraniu pakietów, nie jest to nowy
+autorsko wytrenowany model. Synteza wymaga głosów offline Androida.
+Nowa testowa aplikacja instaluje się obok starszej, ma osobny magazyn danych:
+należy przygotować jej modele na nowo.
+
 # LiveLingo 1.6 – Tłumacz rozmowy bez powtarzania (Android)
 
 Natywna aplikacja Android (Java), która rozpoznaje mowę lokalnie i wyświetla tłumaczone napisy jako pływającą nakładkę. Domyślnie: automatyczne wykrywanie angielskiego i polskiego → polski.
@@ -113,3 +151,34 @@ Otwórz folder projektu w Android Studio (AGP 8.7.3, Gradle 8.9, JDK 17 lub 21, 
 - Android AudioPlaybackCapture – https://developer.android.com/media/platform/av-capture
 
 Projekt nie jest kopią żadnej istniejącej aplikacji. Kompilację i weryfikację podpisu APK należy odróżnić od testu na fizycznym telefonie; model i rzeczywiste przechwytywanie wymagają uruchomienia na urządzeniu.
+
+## Narzędzia napisów (1.7.1 TEST — baza 1.6)
+- Otwórz przycisk „Tłumaczenie ekranu i plików napisów” na oryginalnym ekranie.
+- OCR: wybierz źródło, cel, region (np. dolne 32% lub własne granice), częstotliwość,
+  nakładkę lub PiP. Potwierdź systemowe udostępnianie ekranu. Rozpoznawanie alfabetu
+  łacińskiego jest lokalne; pierwsze tłumaczenie może pobrać model ML Kit.
+  Zabezpieczony obraz może być niedostępny. Zatrzymaj OCR w aplikacji lub powiadomieniu.
+- Plik: wybierz SRT/VTT/ASS/SSA/TXT, języki, przetłumacz, zapisz nową kopię. Czasy,
+  ustawienia i tagi zachowane; plik oryginalny nie jest zmieniany. UTF-8/UTF-16,
+  awaryjne Windows-1250.
+- APK z -PsubtitlePreview ma nowe ID (instalacja obok 1.6), testowy podpis i osobne modele.
+
+## LiveLingo 1.8.0 Torstein OCR — osobna wersja testowa
+- Nowy przycisk Torstein OCR na głównym ekranie: otwórz zdjęcie/zrzut, zrób pełne
+  zdjęcie w systemowej aplikacji aparatu, otwórz PDF (do 80 MB, do 20 stron naraz),
+  odczytaj tekst, edytuj go, przetłumacz, przeczytaj lektorem i zapisz TXT/CSV.
+- Ekran OCR nadal ma te same ustawienia regionu, odstępu, nakładki, PiP i lektora.
+  Dodano wybór modelu skryptu (łaciński domyślnie, chiński, japoński, koreański,
+  dewanagari), eksport rzeczywistej zakończonej sesji SRT/TXT/CSV (maks. 5000
+  ostatnich segmentów, w pamięci, bez zapisywania obrazów).
+- OCR Android korzysta z lokalnych modeli ML Kit w APK, nie z niedostępnego
+  na Androidzie silnika Windows. Nie obsługuje alfabetu cyrylickiego i arabskiego
+  w OCR, choć dotychczasowe tłumaczenia tekstu/mowy nadal mają swoją listę języków.
+  Pierwsze tłumaczenie wymaga pobrania modeli. Aparat wymaga działającej aplikacji
+  systemowej; PDF chronione hasłem mogą nie działać. Odczyt PDF nie zachowuje
+  tabel/formatowania. Obrazy i PDF są przetwarzane lokalnie, tymczasowe pliki
+  usuwane po pracy; zdjęcie przechwycone przez aparat jest usuwane z cache.
+- Kompiluj: gradlew.bat assembleDebug -PtorsteinPreview; wersja testowa ma
+  ID pl.livelingo.auto14.torstein i instaluje się obok 1.6 oraz 1.7.1.
+  Stare aplikacje i ich zapisane dane zostają nienaruszone; modele w wersji
+  testowej mogą wymagać ponownego pobrania.

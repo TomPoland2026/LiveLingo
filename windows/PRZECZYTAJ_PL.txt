@@ -1,4 +1,64 @@
-LIVELINGO — Windows 1.0
+LIVE LINGO 1.6 – ANTY-PĘTLA LEKTORA
+W ustawieniach dźwięku domyślnie zaznaczone jest „Nie czytaj powtórzeń (anty-pętla)”.
+Lektor czyta identyczny fragment raz i nie powtarza go przy ciągłym zapętleniu.
+Ignoruje różnice wielkości liter i znaków interpunkcyjnych. Krótkie zapętlone frazy rozpoznaje przez 10 s, dłuższe przez 30 s; każde wykryte powtórzenie odnawia ten czas.
+Po dłuższej przerwie lub po nowej krótkiej wypowiedzi odczyt może wrócić. Filtr wykrywa też wielokrotnie powielony fragment w jednym napisie i dokładny powrót własnego tłumaczenia w przeciwnym kierunku.
+Napisy, historia, eksport SRT i TXT zachowują pełną treść. Filtr nie zmienia ręcznego tłumaczenia ani testu lektora.
+Jeśli celowo powtarzasz zdania, możesz wyłączyć anty-pętlę w ustawieniach.
+Obsługa dźwięku komputera z ciągłym lektorem nadal wymaga Windows 11.
+
+LIVE LINGO 1.5 – NAPRAWA LEKTORA DŹWIĘKU KOMPUTERA
+1. Rozpakuj CAŁY nowy ZIP do osobnego folderu (moduł native/LiveLingoAudio.exe jest wymagany).
+2. Uruchom START.bat. Wybierz Dźwięk komputera (WASAPI) i Ciągły (płynna rozmowa).
+3. Zaznacz Czytaj tylko tłumaczenie. Ustaw głośność i wypróbuj Test głosu docelowego.
+4. Uruchom nasłuch i odtwórz film lub grę.
+Izolowany nasłuch używa Windows 11 do wyłączenia procesu LiveLingo i jego potomków z przechwytywania. Głos jest syntetyzowany lokalnie do pliku tymczasowego usuwanego po odczycie, następnie odtwarzany przez własne wyjście WASAPI. Nie trzeba instalować wirtualnego kabla ani używać drugiego urządzenia audio.
+Jeśli system nie obsługuje izolacji, program pokaże błąd zamiast zapętlać głos. Starsze tryby Turbo, klasyczny i mikrofon zachowują poprzednie działanie. Głos polski/angielski musi być dostępny w systemie Windows. Przy szybkiej mowie lektor może mieć zaległości; nie jest to zerowe opóźnienie.
+
+LIVE LINGO 1.4 – TRYB CIĄGŁY
+W ustawieniach dźwięku wybierz „Ciągły (płynna rozmowa)”. Model tiny jest najszybszy.
+Dźwięk płynie do osobnego bufora, rozpoznawanie oraz tłumaczenie pracują równolegle.
+Przy mikrofonie zaznacz słuchawki, aby lektor nie wstrzymywał nasłuchu.
+Lektor czyta tłumaczenia kolejno; w razie zaległości nieznacznie zwiększa tempo.
+W 1.5: przy WASAPI (Windows 11) tryb ciągły odczytuje tłumaczenia bez celowych pauz. Przy mikrofonie bez słuchawek są tylko napisy.
+Turbo i Klasyczny zachowały poprzednią ochronę przed echem.
+Przy przeciążeniu ograniczone kolejki mogą pominąć audio lub odczyt głosowy; aplikacja zgłasza problem.
+Opóźnienie zależy od szybkości urządzenia i silnika – nie oznacza tłumaczenia bez opóźnień.
+
+TURBO – SZYBSZY TŁUMACZ MOWY
+=============================
+Profil Turbo rozpoznaje maksymalnie 2,4-sekundowe fragmenty (przerwy ok. 0,3 s).
+Przechwytywanie, rozpoznawanie i tłumaczenie działają niezależnie. Wybierz model
+Whisper tiny dla szybkości albo base/small dla jakości. Przy bardzo dużym
+przeciążeniu program pomija najstarsze oczekujące fragmenty audio i informuje o tym;
+tekst już rozpoznany zachowuje w historii, nawet jeśli tłumaczenie nie nadąża.
+Profil Klasyczny zachowuje poprzednie dłuższe fragmenty.
+Tempo lektora ustawisz osobno (do 260 słów/min). W trybie mikrofonu opcja
+Słuchawki pozwala nasłuchiwać podczas lektora, ale wymaga odizolowania jego głosu.
+Przy dźwięku komputera (WASAPI) włączony lektor nadal wymaga pauzy, by nie tłumaczyć
+własnej mowy; dla nieprzerwanego filmu wyłącz lektora i korzystaj z napisów.
+Krótsze frazy mogą zmniejszyć dokładność rozpoznawania — nie jest to gwarancja
+natychmiastowego tłumaczenia na każdym komputerze.
+
+LIVE LINGO 1.3 – TRYB OFFLINE
+=============================
+Wybierz Silnik tłumaczenia → Tylko offline (EN ↔ PL).
+Kliknij Przygotuj modele offline. Po jednorazowym pobraniu/zweryfikowaniu modelu
+Whisper (rozpoznawanie mowy) oraz obu lokalnych modeli Argos (ok. 139 MB)
+możesz odłączyć Internet. Te same pliki Argos są współdzielone z Torstein
+Visual Translator, jeżeli są już zainstalowane. Model działa na CPU (int8).
+Nie trenujemy nowych wag; wykorzystujemy gotowe modele neuronalne open source.
+Offline obejmuje mowę, tekst wpisany, OCR ekranu, pliki SRT/VTT/ASS/SSA/TXT oraz
+Torstein OCR uruchomiony z panelu. Program nie wywołuje internetowego tłumacza,
+nie pobiera brakujących modeli podczas pracy i zachowuje oryginalny tekst przy błędzie.
+Wciąż można wybrać Online (wszystkie języki). W trybie offline wybierz EN i PL;
+AUTO w rozmowie może nie obsłużyć innych wykrytych języków.
+Przygotowanie opcjonalnego OCR (SETUP_OCR.bat), bibliotek i wybranego modelu Whisper
+wymaga wcześniej internetu. Lektor korzysta z lokalnych głosów Windows.
+Przycisk anulowania przygotowania zatrzymuje pobieranie Argos; pobieranie Whisper
+może dokończyć aktualną operację. Nie zamieniaj ustawień modelu w trakcie nasłuchu.
+
+LIVELINGO — Windows 1.1.1 (Auto OCR)
 ======================
 
 Wymagania: Windows 10/11 x64, mikrofon lub urządzenie odtwarzające audio,
@@ -69,3 +129,39 @@ pełnego toru Whisper/loopback/TTS i nie potwierdzono grafiki w headless Linux.
 To wersja 1.0 do sprawdzenia na Twoim sprzęcie, nie pojedynczy plik EXE.
 
 Źródła aplikacji są w ZIP. Testy: python tests/test_core.py.
+
+NARZĘDZIA NAPISÓW (Windows 1.1.1 Auto OCR, wersja testowa)
+- W głównym oknie: Tłumaczenie napisów. Dotychczasowy ekran mowy pozostaje.
+- Pliki: wybierz SRT/VTT/ASS/SSA/TXT, języki, nazwę nowej kopii. Wymaga Internetu;
+  tekst trafia do istniejącej usługi tłumaczeń, obraz/dźwięk nie jest wysyłany.
+- OCR: uruchom START.bat → Tłumaczenie napisów → Ekran (OCR).
+  Wybierz język źródłowy, kliknij Zaznacz obszar ekranu i zaakceptuj jednorazowe
+  pobranie potrzebnych bibliotek Tesseract (tesserocr) i Pillow oraz modelu OCR.
+  Nie instaluj osobno Tesseract ani nie zmieniaj PATH; nie potrzebujesz administratora.
+  Po pobraniu aplikacja automatycznie wróci do zaznaczania obrazu. Kolejne użycie
+  tego samego języka nie wymaga pobierania. Przy zmianie języka pobierze się tylko
+  brakujący model. Modele przechowywane są w %LOCALAPPDATA%\TorsteinApps\LiveLingo\ocr\tessdata.
+  Zaznacz obszar na głównym monitorze, uruchom OCR. Przesuń nakładkę poza
+  zaznaczony obszar, jeśli zasłania tekst. Gry z ochroną przechwytywania mogą nie działać.
+  OCR działa lokalnie; rozpoznany tekst tłumaczony jest online.
+  SETUP_OCR.bat jest opcjonalny: można nim przygotować angielski model wcześniej.
+  W razie przerwania pobierania spróbuj ponownie. Podczas instalowania bibliotek
+  anulowanie kończy się po zakończeniu bieżącej instalacji, aby nie uszkodzić środowiska.
+  Biblioteki i modele są pobierane z przypiętych wersji, z kontrolą sum.
+  Tesseract i modele: Apache-2.0; tesserocr: MIT; Pillow: HPND.
+  Źródła: https://pypi.org/project/tesserocr/ ; https://github.com/tesseract-ocr/tessdata_fast
+
+LIVELINGO 1.2 — INTEGRACJA TORSTEIN OCR (PREVIEW)
+- Tłumaczenie napisów → Ekran (OCR) → Silnik rozpoznawania: wybierz dotychczasowy
+  Tesseract (domyślny) lub Torstein OCR (Windows). Oba używają dotychczasowej
+  nakładki i tego samego tłumacza/lektorów LiveLingo. Torstein nie pobiera
+  silnika Tesseract; przy pierwszym użyciu przechwytywania pobierane jest Pillow,
+  jeśli go brakuje. Wybierz język OCR, a gdy Windows nie ma tego pakietu, dodaj
+  go w ustawieniach języka Windows lub wybierz Tesseract.
+- W zakładce Torstein OCR otworzysz wbudowany pełny moduł: zdjęcia, PDF, schowek,
+  pojedyncze zdjęcie aparatem, ekran, napisy, lektor, eksport TXT/CSV/SRT.
+  Zamknij jego okno przed uruchomieniem tłumacza mowy. Uruchomienie nie wymaga
+  osobnej instalacji Torstein OCR. Zawarty silnik to Windows.Media.Ocr, nie
+  własne wagi sieci neuronowej. Szczegóły: torstein\README_PL.txt.
+- Dotychczasowy moduł mowy, modele, ustawienia, historia i translacja plików
+  pozostają w tej samej wersji. Nie usuwaj istniejących danych aplikacji.
