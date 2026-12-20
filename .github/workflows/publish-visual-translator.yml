@@ -1,11 +1,11 @@
 name: Torstein Visual Translator - Windows preview
 on:
   push:
-    branches: [torstein-visual-translator-preview-1.6]
+    branches: [torstein-visual-translator-preview-1.7]
     paths:
       - 'TorsteinVisualTranslator/**'
       - '.github/workflows/publish-visual-translator.yml'
-      - 'downloads/Torstein_Visual_Translator_1.6_Windows.zip'
+      - 'downloads/Torstein_Visual_Translator_1.7_Windows.zip'
   workflow_dispatch:
 permissions:
   contents: read
@@ -61,6 +61,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          unzip -tq Torstein_Visual_Translator_1.6_Windows.zip
-          sha256sum Torstein_Visual_Translator_1.6_Windows.zip > SHA256SUMS-Visual-Translator.txt
-          gh release create torstein-visual-translator-v1.6-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "Torstein Visual Translator 1.6 — Windows (preview)" --notes "Lokalna pamięć SQLite, odczyt bez sieci, historia z filtrem i wyszukiwaniem, korekta, import/eksport JSON i usuwanie wpisów. Pamięć działa we wszystkich trybach tłumaczenia; szybki tryb WGC zachowany. Wszystkie wcześniejsze funkcje zachowane. LiveLingo i dotychczasowe wydania pozostają bez zmian." Torstein_Visual_Translator_1.6_Windows.zip SHA256SUMS-Visual-Translator.txt
+          unzip -tq Torstein_Visual_Translator_1.7_Windows.zip
+          sha256sum Torstein_Visual_Translator_1.7_Windows.zip > SHA256SUMS-Visual-Translator.txt
+          gh release create torstein-visual-translator-v1.7-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "Torstein Visual Translator 1.7 — Windows (preview)" --notes "Nowy tryb tłumaczenia pod kursorem, automatyczny kierunek EN/PL oraz dwa ręczne kierunki, lokalna pamięć SQLite dla znanych napisów i tryb offline. Szybki tryb WGC i pozostałe funkcje zachowane. Wszystkie wcześniejsze funkcje zachowane. LiveLingo i dotychczasowe wydania pozostają bez zmian." Torstein_Visual_Translator_1.7_Windows.zip SHA256SUMS-Visual-Translator.txt

@@ -1,4 +1,4 @@
-# Torstein Visual Translator 1.6 — Windows (wersja testowa)
+# Torstein Visual Translator 1.7 — Windows (wersja testowa)
 
 Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyciu lokalnego Torstein OCR (Windows.Media.Ocr), tłumaczy go i umieszcza w obszarach wykrytych przez OCR.
 
@@ -8,6 +8,17 @@ Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyci
 2. Uruchom `START.bat`. Windows 10/11 x64. Jeśli nie masz Python 3.12 x64 z Tkinter, launcher zaproponuje instalację oficjalnego, podpisanego instalatora do profilu użytkownika. Pillow, Windows Capture i wymagane biblioteki (około 52 MB dodatkowego pobrania) są instalowane automatycznie z PyPI z weryfikacją skrótów. Nie wymaga instalacji Tesseracta ani uprawnień administratora.
 3. Domyślnie angielski → polski. Wybierz inny język, jeśli potrzebujesz. Program sam sprawdzi dostępność OCR przed tłumaczeniem. Gdy zabraknie modelu, wybierz **Tak** i potwierdź zgodę administratora w Windows (UAC). Instalator pobierze wyłącznie wymagane oficjalne składniki Basic i OCR przez Windows Update, bez zmieniania języka wyświetlania. W razie potrzeby program poprosi o restart. Przycisk **Języki OCR Windows** wyświetla teraz stan zainstalowanych modeli i umożliwia instalację wybranego. Polski OCR nie jest potrzebny, jeśli jedynie tłumaczysz na polski.
 4. Przy pierwszym tłumaczeniu aplikacja pyta o zgodę na wysłanie odczytanych napisów do usługi Google Translate. OCR działa lokalnie; nie wysyła zdjęć ani zrzutów ekranu. Nie wpisuj danych poufnych w tłumaczonych obszarach.
+
+## Nowość 1.7 – tłumaczenie pod kursorem
+
+1. W panelu programu wybierz kierunek **Automatycznie EN ↔ PL**, **Angielski → polski** lub **Polski → angielski**.
+2. Kliknij **Tłumacz pod kursorem**. Program weryfikuje OCR dla wybranych języków. W trybie AUTO potrzebne są modele OCR angielski i polski; jeśli któregoś brakuje, aplikacja proponuje instalację z Windows Update.
+3. Panel zostanie zminimalizowany. Najedź na napis i przytrzymaj kursor przez około 0,3 s. Program rozpoznaje najbliższy wiersz w małym obszarze wokół kursora (do 720 × 160 pikseli), a wynik wyświetla w okienku obok. Przechwytywanie jest lokalne, okienko nie przechwytuje kliknięć i jest umieszczane poza skanowanym obszarem. Przy przesunięciu kursora stary wynik znika, a opóźnione odpowiedzi nie nadpisują nowego wyniku.
+4. Kierunek AUTO rozpoznaje język lokalnie na podstawie polskich znaków, słownictwa i końcówek oraz zapisanej pamięci. Przy niejednoznacznych słowach domyślnie wybiera EN → PL; w razie pomyłki wymuś kierunek. To lekka heurystyka, nie pełny detektor wszystkich języków.
+5. Pamięć SQLite i **Tylko offline** działają tak samo jak w innych trybach. Znany tekst jest pobierany bez sieci, a w trybie offline nieznany tekst wyświetla informację o braku wpisu.
+6. **Ctrl+Alt+F9** kończy sesję, **Ctrl+Alt+F8** wymusza ponowne rozpoznanie (jeśli skróty dostępne). Przywrócenie panelu wstrzymuje skanowanie; kliknij Zatrzymaj lub ponownie zminimalizuj panel.
+
+Skanowanie nie jest natychmiastowe — czas zależy od OCR i usługi tłumaczenia; powtórne napisy z bazy nie czekają na sieć. Tryb kursora używa zrzutu pulpitu, więc chronione treści, niektóre gry i ekskluzywny pełny ekran mogą nie działać. Dla gier zalecany tryb okna bez ramek. Bardzo długie wiersze wychodzące poza skanowany obszar mogą być odczytane częściowo. Wszystkie wcześniejsze tryby pozostają dostępne.
 
 ## Nowość 1.6 – pamięć tłumaczeń i offline
 

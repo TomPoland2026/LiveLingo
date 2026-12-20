@@ -70,7 +70,7 @@ def run_window(cancel,target,source,destination,ocr,style,publish,status,transla
             # Preserve a specific failure already reported to the consumer.
             if not recognized.snapshot()[2]:recognized.finish()
     worker=threading.Thread(target=produce,daemon=True);worker.start()
-    scheduler=LiveTranslations(translator or Translator(source,destination),cancel)
+    scheduler=LiveTranslations(translator or Translator(source,destination),capture_cancel)
     steady=SteadyRows();tiles={};revision=-1;fingerprint=None;current=None;size=None
     try:
         while not cancel.is_set():

@@ -9,6 +9,7 @@ from PIL import Image,ImageDraw,ImageFont
 from native_ocr import NativeEngine
 from visual_core import normalize_lines,render,Row,Translator
 from translation_memory import TranslationMemory
+from hover_translate import closest_line,direction_for,AUTO
 fontpath=Path(os.environ["WINDIR"])/"Fonts"/"arial.ttf"
 def test_image(engine,size,position,text,font_size):
     image=Image.new("RGB",size,"white")
@@ -20,6 +21,8 @@ def test_image(engine,size,position,text,font_size):
     lines=normalize_lines(data["lines"],size)
     row=next(l for l in lines if text.casefold() in l.text.casefold())
     x,y,r,b=row.box
+    assert closest_line(lines,((x+r)//2,(y+b)//2))==row
+    assert direction_for(row.text,AUTO,{"en":Translator("en","pl"),"pl":Translator("pl","en")})=="en"
     assert abs(x-position[0])<font_size*.8,(row,position)
     assert position[1]-10<=y<=position[1]+font_size*1.5,(row,position)
     assert r<=size[0] and b<=size[1],row

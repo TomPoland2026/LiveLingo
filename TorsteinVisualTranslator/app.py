@@ -21,6 +21,7 @@ from fast_capture import list_windows,target_exists,target_active,activate,bound
 from fast_window import run_window
 from translation_memory import TranslationMemory
 from memory_ui import HistoryDialog
+from hover_translate import AUTO as HOVER_AUTO,EN_PL as HOVER_EN_PL,PL_EN as HOVER_PL_EN,HoverControl,HoverResult,run_hover,get_cursor,tooltip_bounds
 from visual_core import LANGUAGES,Line,Row,Translator,normalize_lines,render,load_image
 
 BG="#101824";PANEL="#1a2636";FIELD="#253447";FG="#eef3fa";MUTED="#9db0c7";ACCENT="#66e4c5";KEY="#ff00ff"
@@ -80,11 +81,12 @@ class Preview(ttk.Frame):
 
 class App:
     def __init__(self,root,memory_path=None):
-        self.root=root;self.root.title("Torstein Visual Translator 1.6");self.root.geometry("1180x790");self.root.minsize(890,660)
+        self.root=root;self.root.title("Torstein Visual Translator 1.7");self.root.geometry("1180x790");self.root.minsize(890,660)
         self.root.configure(bg=BG);self.root.protocol("WM_DELETE_WINDOW",self.close)
         self.events=queue.Queue();self.job=None;self.thread=None;self.live=False;self.region=None;self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None;self.overlay_item=None;self.overlay_digest=None;self.capture_stable=False;self.overlay_hwnd=None;self.pin_requests=None;self.hotkeys=None;self.fast_target=None;self.fast_rect=None;self.fast_visible=False
         self.original=None;self.result=None;self.source_name="obraz";self.input_path=None;self.consent=False;self.installing=False;self.closing=False;self.selection=None;self.controls=[];self.pending_auto=False;self.load_serial=0
         self.memory=None;self.memory_problem="";self.history_dialog=None
+        self.hover_control=None;self.hover_window=None;self.hover_heading=None;self.hover_text=None
         try:
             self.memory=TranslationMemory(memory_path)
             save_pref=self.memory.preference("save",True);offline_pref=self.memory.preference("offline",False)
@@ -164,6 +166,12 @@ class App:
         fast_tools=ttk.Frame(outer);fast_tools.pack(fill="x",pady=(0,8))
         self.fast_button=button(fast_tools,"⚡ Szybkie tłumaczenie okna",self.choose_fast_window,True)
         ttk.Label(fast_tools,text="Ciągły OCR bez ukrywania nakładki • wybierz okno programu lub gry",style="Muted.TLabel").pack(side="left",padx=(4,0))
+        hover_tools=ttk.Frame(outer);hover_tools.pack(fill="x",pady=(0,6))
+        self.hover_button=button(hover_tools,"Tłumacz pod kursorem",self.start_hover,True)
+        self.hover_direction=tk.StringVar(value=HOVER_AUTO)
+        hover_choice=ttk.Combobox(hover_tools,textvariable=self.hover_direction,values=[HOVER_AUTO,HOVER_EN_PL,HOVER_PL_EN],state="readonly",width=25)
+        hover_choice.pack(side="left",padx=(4,8));self.controls.append((hover_choice,"readonly"))
+        ttk.Label(hover_tools,text="Najedź na tekst • Ctrl+Alt+F9: zatrzymaj",style="Muted.TLabel").pack(side="left")
         memory_tools=ttk.Frame(outer);memory_tools.pack(fill="x",pady=(0,6))
         self.history_button=button(memory_tools,"Pamięć / historia",self.open_history)
         for label,var in [("Zapamiętuj tłumaczenia",self.save_memory),("Tylko offline",self.offline_mode)]:
@@ -225,9 +233,9 @@ class App:
         return source,target,ocr,STYLES[self.style.get()]
     def language_help(self):
         if not self.job:self.check_language(help_mode=True)
-    def check_language(self,callback=None,help_mode=False,after_install=False):
+    def check_language(self,callback=None,help_mode=False,after_install=False,language_override=None):
         if self.job:return
-        language=self.settings()[2];available=[]
+        language=language_override or self.settings()[2];available=[]
         def run(token):
             with NativeEngine("auto",token) as engine:available.extend(engine.languages())
         def checked():
@@ -247,15 +255,15 @@ class App:
             if not messagebox.askyesno("Brak pakietu OCR",f"Potrzebny model: {name}.\nDostępne modele: {names}\n\nPobrać i zainstalować oficjalny pakiet OCR z Windows Update? Windows może poprosić o zgodę administratora. Język systemu nie zostanie zmieniony.",parent=self.root):
                 self.msg("Nie zainstalowano OCR. Wybierz inny model lub kliknij Języki OCR Windows.")
                 return
-            self.install_ocr(selected,callback,help_mode)
+            self.install_ocr(selected,callback,help_mode,language_override)
         self.launch_job(run,"Sprawdzam pakiety OCR Windows…",checked)
-    def install_ocr(self,language,callback,help_mode):
+    def install_ocr(self,language,callback,help_mode,language_override=None):
         result=[];self.installing=True
         def run(token):result.append(install_language(language))
         def installed():
             status=result[0]
             if status==0:
-                self.check_language(callback,help_mode,after_install=True)
+                self.check_language(callback,help_mode,after_install=True,language_override=language_override)
             elif status==21:
                 self.msg("Pakiet OCR wymaga ponownego uruchomienia Windows.")
                 messagebox.showinfo("OCR","Instalacja wymaga ponownego uruchomienia Windows. Zapisz swoją pracę, uruchom komputer ponownie i otwórz translator.",parent=self.root)
@@ -450,6 +458,11 @@ class App:
             # Preserve the affinity setting that passed the probe; never reset it on stable captures.
             compositor_sync()
     def drop_overlay(self):
+        if self.hover_control:self.hover_control.update(None)
+        if self.hover_window:
+            try:self.hover_window.destroy()
+            except tk.TclError:pass
+        self.hover_control=None;self.hover_window=None;self.hover_heading=None;self.hover_text=None
         if self.overlay:
             try:self.overlay.destroy()
             except tk.TclError:pass
@@ -589,6 +602,80 @@ class App:
         choices.bind("<Double-Button-1>",select);choices.bind("<Return>",select)
         ttk.Button(dialog,text="Rozpocznij tłumaczenie",style="Accent.TButton",command=select).pack(pady=12)
         choices.focus_set()
+    def start_hover(self):
+        if self.job or self.selection:return
+        if sys.platform!="win32":
+            messagebox.showwarning("Tłumacz pod kursorem","Ten tryb wymaga Windows.",parent=self.root);return
+        mode=self.hover_direction.get()
+        langs=["en","pl"] if mode==HOVER_AUTO else (["en"] if mode==HOVER_EN_PL else ["pl"])
+        tags={}
+        def check_next(index):
+            if index>=len(langs):
+                self.begin_hover(mode,tags);return
+            lang=langs[index]
+            def checked(tag):
+                tags[lang]=tag;check_next(index+1)
+            self.check_language(checked,language_override=lang)
+        check_next(0)
+    def begin_hover(self,mode,tags):
+        if self.job or not self.allow():return
+        translators={src:self.new_translator(src,"pl" if src=="en" else "en") for src in tags}
+        self.drop_overlay()
+        self.hover_control=control=HoverControl()
+        self.live=True
+        try:
+            self.make_hover_window()
+            self.root.iconify()
+        except Exception as e:
+            self.drop_overlay();self.live=False;messagebox.showerror("Tłumaczenie pod kursorem",str(e),parent=self.root);return
+        def run(token):
+            run_hover(token,control,mode,tags,translators,lambda rev,result:self.post(self.hover_result,token,rev,result))
+        self.launch_job(run,"Tłumaczenie pod kursorem • zatrzymaj mysz nad tekstem. Ctrl+Alt+F9 kończy tryb.")
+        self.hotkeys=OverlayHotkeys(lambda action:self.post(self.pin_hotkey,action));self.hotkeys.start()
+        self.root.after(70,self.watch_hover,self.job)
+    def make_hover_window(self):
+        w=self.hover_window=tk.Toplevel(self.root)
+        w.withdraw();w.overrideredirect(True);w.attributes("-topmost",True);w.attributes("-alpha",0.97)
+        w.configure(background=ACCENT)
+        panel=tk.Frame(w,bg="#162331",padx=13,pady=9);panel.pack(fill="both",expand=True,padx=1,pady=1)
+        self.hover_heading=tk.Label(panel,text="EN → PL",bg="#162331",fg=ACCENT,font=("Segoe UI",10,"bold"),anchor="w")
+        self.hover_heading.pack(fill="x")
+        self.hover_text=tk.Label(panel,text="",bg="#162331",fg=FG,font=("Segoe UI",12),justify="left",anchor="w",wraplength=430)
+        self.hover_text.pack(fill="x",pady=(3,0))
+        w.update_idletasks();configure_overlay(w)
+    def hide_hover(self):
+        if self.hover_window:
+            try:self.hover_window.withdraw()
+            except tk.TclError:pass
+    def watch_hover(self,token):
+        if self.job is not token or token.is_set() or self.hover_control is None:return
+        point=get_cursor() if self.root.state()=="iconic" else None
+        if self.hover_control.update(point):self.hide_hover()
+        self.root.after(55,self.watch_hover,token)
+    def hover_result(self,token,revision,result):
+        if self.job is not token or token.is_set() or not self.hover_control or not self.hover_control.current(revision):return
+        point=get_cursor() if self.root.state()=="iconic" else None
+        if point is None or self.hover_control.update(point):
+            self.hide_hover();return
+        if result is None:self.hide_hover();return
+        source=result.source.upper();target="PL" if source=="EN" else "EN"
+        self.hover_heading.configure(text=f"{source} → {target}"+(" • OFFLINE" if self.offline_mode.get() else ""))
+        translated=result.error or result.translated
+        if len(translated)>600:translated=translated[:597]+"…"
+        self.hover_text.configure(text=translated,wraplength=max(100,min(430,result.monitor[2]-result.monitor[0]-36)))
+        w=self.hover_window;w.update_idletasks()
+        rect=tooltip_bounds(result.crop,result.monitor,result.point,(w.winfo_reqwidth(),w.winfo_reqheight()))
+        if rect is None:
+            self.hide_hover();self.msg("Brak miejsca na okienko tłumaczenia na tym monitorze.");return
+        x,y,r,b=rect;w.geometry(f"{r-x}x{b-y}+{max(0,x)}+{max(0,y)}")
+        # Show without stealing focus; native coordinates also support monitors left of the primary.
+        w.update_idletasks();hwnd=configure_overlay(w)
+        ctypes.windll.user32.SetWindowPos(hwnd,ctypes.c_void_p(-1),x,y,r-x,b-y,0x0010)
+        if w.state()=="withdrawn":
+            w.deiconify();w.update_idletasks()
+            hwnd=configure_overlay(w)
+            ctypes.windll.user32.SetWindowPos(hwnd,ctypes.c_void_p(-1),x,y,r-x,b-y,0x0010)
+        self.msg("Pod kursorem • "+source+" → "+target+" • "+("brak tłumaczenia" if result.error else "gotowe")+" • Ctrl+Alt+F9: zatrzymaj")
     def start_fast_window(self,target,checked_tag=None):
         if self.job:return
         if not target_exists(target):
@@ -669,8 +756,11 @@ class App:
         self.msg("Nie odświeżono: "+error+suffix)
         if self.overlay_item is None and self.root.state()=="iconic":self.root.deiconify()
     def pin_hotkey(self,action):
-        if (self.pin_requests is None and self.fast_target is None) or not self.job or self.job.is_set():return
-        if action=="refresh":self.refresh_pinned()
+        if (self.pin_requests is None and self.fast_target is None and self.hover_control is None) or not self.job or self.job.is_set():return
+        if action=="refresh":
+            if self.hover_control:
+                self.hover_control.update(get_cursor() if self.root.state()=="iconic" else None,force=True);self.hide_hover()
+            else:self.refresh_pinned()
         elif action=="stop":self.stop()
     def refresh_pinned(self):
         if self.pin_requests is None or not self.job or self.job.is_set():return
@@ -738,6 +828,8 @@ def main():
         # The default automations are enabled, but can independently be turned off.
         assert app.auto_images.get() and app.auto_screen.get()
         assert "Szybkie tłumaczenie" in app.fast_button.cget("text")
+        assert app.hover_button.cget("text")=="Tłumacz pod kursorem"
+        assert app.hover_direction.get()==HOVER_AUTO
         assert app.save_memory.get() and not app.offline_mode.get()
         app.memory.remember("en","pl","Welcome","Witaj")
         app.open_history();root.update()
@@ -779,6 +871,20 @@ def main():
             assert app.overlay_item==first_item and app.overlay_photo is not first_photo
             app.job=None;app.drop_overlay()
             print("Stable canvas redraw passed")
+            from unittest.mock import patch
+            hover_token=threading.Event();app.job=hover_token;app.live=True
+            app.hover_control=HoverControl();app.hover_control.update((250,200))
+            rev=app.hover_control.snapshot()[0];app.make_hover_window();root.iconify();root.update()
+            with patch(__name__+".get_cursor",return_value=(250,200)):
+                app.hover_result(hover_token,rev,HoverResult((250,200),(0,120,610,280),(0,0,1000,700),"en","Hello","Cześć"))
+                root.update()
+                assert app.hover_text.cget("text")=="Cześć"
+                assert app.hover_window.state()!="withdrawn"
+            app.hover_control.update((500,200));app.hide_hover()
+            assert app.hover_window.state()=="withdrawn"
+            app.drop_overlay();app.job=None;app.live=False;root.deiconify();root.update()
+            print("Hover tooltip lifecycle passed")
+
             # Verify real Windows language discovery and the UI callback before starting a capture.
             ready=[]
             app.check_language(ready.append)
