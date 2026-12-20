@@ -13,7 +13,7 @@ Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyci
 
 Zaznacz **Cichy odczyt (tekst + OCR)** obok przycisku **Szybkie tłumaczenie okna**, wybierz języki (np. EN → PL), a następnie wybierz okno programu. Zalecane: **Tylko offline**, profil **Turbo**, skan co **0,1 s**. Opcja jest domyślnie wyłączona, aby wcześniejszy sposób działania pozostał dostępny.
 
-- Odczytujemy widoczne etykiety tekstowe Windows UI Automation bezpośrednio do napisów w pamięci, bez mikrofonu, syntezy mowy, odtwarzania dźwięku i zamiany mowy z powrotem na tekst.
+- Odczytujemy widoczne etykiety tekstowe Windows UI Automation (lub standardowe natywne kontrolki statyczne) bezpośrednio do napisów w pamięci, bez mikrofonu, syntezy mowy, odtwarzania dźwięku i zamiany mowy z powrotem na tekst.
 - Odczyt tekstu, OCR i tłumaczenie działają niezależnie. Bezpośrednie napisy można wysłać do tłumacza, zanim zakończy się OCR; mechanizm nie tworzy kolejki starych klatek. Tekst dostępny tylko jako piksele nadal odczytuje OCR. Wyniki są łączone według położenia; bezpośredni zapis nie podlega zgadywaniu pisowni OCR.
 - Czytane jest tylko wybrane aktywne okno, z ograniczeniem liczby i wielkości etykiet. Nie pobieramy wartości pól edycji ani haseł, schowka lub ukrytej treści dokumentu. Jeśli mechanizm jest niedostępny, działa dotychczasowy OCR. Istniejące zasady pamięci i zgody na tłumaczenie online pozostają bez zmian.
 - Prędkość zależy od aplikacji. Zwykłe okna z dostępnością tekstową mogą przyspieszyć; tekst renderowany przez grę, wideo lub grafikę nadal zależy od OCR. Nie gwarantujemy opóźnienia 100 ms dla całego tłumaczenia; w niektórych aplikacjach UI Automation może nie dać korzyści. Tryb można wyłączyć jednym kliknięciem.
