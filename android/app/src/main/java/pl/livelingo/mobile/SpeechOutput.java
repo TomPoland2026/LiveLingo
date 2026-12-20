@@ -67,7 +67,7 @@ final class SpeechOutput {
         discardWave();speaking=false;microphoneGuardUntil=SystemClock.elapsedRealtime()+350;status=automatic?"Odczyt automatyczny włączony":"Odczyt automatyczny wyłączony";
     }
     private void discardWave(){File f=currentWave;currentWave=null;if(f!=null)f.delete();}
-    private void enqueue(SpeechSequence phrase,boolean interrupt){if(interrupt)stopInternal();if(!SpeechSequence.valid(phrase.text,phrase.language)){status="Język napisu nieznany. Wybierz język docelowy.";return;}queue.offer(phrase);if(phrase.conversation)pendingConversationVoice=true;if(!ready){ensureInitialized();return;}if(!speaking)playNext();}
+    private void enqueue(SpeechSequence phrase,boolean interrupt){if(Session.active&&Session.continuous&&!Session.continuousVoiceAllowed){status="Tryb ciągły: tylko napisy. Użyj słuchawek do lektora.";return;}if(interrupt)stopInternal();if(!SpeechSequence.valid(phrase.text,phrase.language)){status="Język napisu nieznany. Wybierz język docelowy.";return;}if(!queue.offer(phrase,Session.active&&Session.continuous&&phrase.automatic)){status="Lektor nie nadąża – tekst pozostaje w historii.";return;}if(phrase.conversation)pendingConversationVoice=true;if(!ready){ensureInitialized();return;}if(!speaking)playNext();}
     private static AudioAttributes mediaAttributes(){return new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE).build();}
     private void ensureInitialized(){
         if(ready||initializing)return;initializing=true;status="Uruchamianie syntezy mowy…";
@@ -91,7 +91,7 @@ final class SpeechOutput {
         try{
             Voice voice=selectVoice(phrase.language);if(voice==null){status="Brak głosu offline: "+Languages.label(phrase.language)+". Pobierz głos w ustawieniach głosu.";voiceWarning=status;playNext();return;}
             if(tts.setVoice(voice)!=TextToSpeech.SUCCESS){status="Nie udało się ustawić głosu: "+Languages.label(phrase.language);voiceWarning=status;playNext();return;}
-            tts.setSpeechRate(rate);String text=phrase.text;if(text.length()>TextToSpeech.getMaxSpeechInputLength())text=text.substring(0,TextToSpeech.getMaxSpeechInputLength());
+            tts.setSpeechRate(Session.active&&Session.continuous&&phrase.automatic?Math.min(1.6f,rate+Math.min(.25f,queue.pending()*.04f)):rate);String text=phrase.text;if(text.length()>TextToSpeech.getMaxSpeechInputLength())text=text.substring(0,TextToSpeech.getMaxSpeechInputLength());
             activePhrase=phrase.withText(text);String id="livelingo-"+(++sequence);currentId=id;speaking=true;directFallback=false;status="Przygotowywanie głosu: "+Languages.label(phrase.language)+"…";
             if(volume==0f){complete(id,false);return;}
             if(fastVoice){fallback(id);return;}

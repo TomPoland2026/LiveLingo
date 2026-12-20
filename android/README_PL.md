@@ -1,3 +1,11 @@
+# LiveLingo Mobile 1.10 – tryb ciągły
+W Ustawieniach włącz **Tryb ciągły – bez przerw w nasłuchu**. Wybierz 1,5 s lub 2 s oraz Rozmowa PL ↔ EN.
+Osobny wątek czyta dźwięk, a bufor przekazuje ramki do rozpoznawania. Tłumaczenia są odczytywane kolejno.
+Dźwięk telefonu: lektor nie jest przechwytywany przez aplikację. Mikrofon: do lektora używaj słuchawek i zaznacz ich opcję; w przeciwnym razie są tylko napisy.
+Przy przeciążeniu bufor i kolejka są ograniczone; oryginalny i przetłumaczony tekst pozostają w historii, jeśli zostały rozpoznane.
+Tryb może działać online lub offline po przygotowaniu modeli. Tryby Turbo i klasyczne są dostępne po wyłączeniu przełącznika.
+APK testowy ma odrębny identyfikator pakietu; modele i uprawnienia trzeba przygotować ponownie.
+
 # Turbo – szybsze tłumaczenie mowy
 
 W Ustawieniach wybierz fragment **1,5 s – TURBO** (domyślny) lub **2 s – szybko**.

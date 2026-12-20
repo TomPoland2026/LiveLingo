@@ -8,7 +8,7 @@ from common import *
 from lingo import route,make_srt
 from subtitle_tools import SubtitleTools
 from offline_translation import TranslationEngine,ONLINE,OFFLINE,MODES
-from fast_speech import SpeechPipeline,phrase_limits,guard_voice,TURBO,CLASSIC,SPEEDS
+from fast_speech import SpeechPipeline,phrase_limits,guard_voice,TURBO,CLASSIC,CONTINUOUS,SPEEDS,continuous,continuous_voice_allowed,read_allowed
 
 ROOT=data_dir("LiveLingo")
 MODEL_ROOT=ROOT/"models"
@@ -43,7 +43,7 @@ class CaptionWindow:
 
 class LiveSession:
     def __init__(self,app,config):
-        self.app=app;self.c=config;self.stop_event=threading.Event();self.paused=threading.Event();self.capture=None;self.epoch=0;self.started=time.monotonic();self.dropped_audio=0;self.dropped_text=0
+        self.app=app;self.c=config;self.stop_event=threading.Event();self.paused=threading.Event();self.capture=None;self.epoch=0;self.started=time.monotonic();self.dropped_audio=0;self.dropped_text=0;self.queued_voice=0
     def emit(self,fn,*args):self.app.bus.post(fn,self,*args)
     def report(self,txt):self.emit(self.app.session_status,txt)
     def start(self):worker(self.run)
@@ -82,7 +82,7 @@ class LiveSession:
         except Exception:translated="";error=True
         if self.stop_event.is_set():return
         cfg=self.app.language_snapshot()
-        if cfg["read"] and translated and self.should_guard():self.pause()
+        if read_allowed(self.c,cfg) and translated and self.should_guard():self.pause()
         self.emit(self.app.caption,text,translated,source,target,start-self.started,end-self.started,error)
     def run_fast(self,model):
         silence,segment=phrase_limits(self.c)
@@ -96,19 +96,21 @@ class LiveSession:
             return text,source,target,start,end
         def audio_drop(item):
             self.dropped_audio+=1
-            self.report(f"Turbo: komputer nie nadąża, pominięto {self.dropped_audio} fragmentów audio. Wybierz model tiny.")
+            self.report(f"Nasłuch: komputer nie nadąża, pominięto {self.dropped_audio} fragmentów audio. Wybierz model tiny.")
         def text_drop(item):
             self.dropped_text+=1
             text,source,target,start,end=item
             self.emit(self.app.record_skipped,text,source,target,start-self.started,end-self.started)
-            self.report(f"Turbo: tłumaczenie nie nadąża, zachowano oryginał ({self.dropped_text}).")
+            self.report(f"Nasłuch: tłumaczenie nie nadąża, zachowano oryginał ({self.dropped_text}).")
         def failed(error):self.emit(self.app.session_error,str(error))
-        pipeline=SpeechPipeline(self.stop_event,recognize,lambda item:self.translate_segment(item,session),audio_drop,text_drop,failed)
-        pipeline.start();last_epoch=self.epoch;last_meter=0
+        pipeline=SpeechPipeline(self.stop_event,recognize,lambda item:self.translate_segment(item,session),audio_drop,text_drop,failed,audio_capacity=24 if continuous(self.c) else 4,text_capacity=48 if continuous(self.c) else 8)
+        pipeline.start();last_epoch=self.epoch;last_meter=0;last_dropped=0
         try:
             # Segmentation keeps consuming audio while both model stages run concurrently.
             while not self.stop_event.is_set():
                 if self.capture.error:raise RuntimeError(self.capture.error)
+                if self.capture.dropped_frames!=last_dropped:
+                    last_dropped=self.capture.dropped_frames;self.report(f"Przeciążenie wejścia audio: {last_dropped} pominiętych ramek. Wybierz model tiny.")
                 if self.paused.is_set():self.stop_event.wait(.04);continue
                 if last_epoch!=self.epoch:last_epoch=self.epoch;seg.reset()
                 try:raw,stamp=self.capture.frames.get(timeout=.1)
@@ -124,9 +126,9 @@ class LiveSession:
             self.report("Ładuję lokalny model Whisper…" if self.c["translation_mode"]==OFFLINE else "Ładuję wielojęzyczny model Whisper…")
             model=self.app.get_model(self.c["model"],offline=self.c["translation_mode"]==OFFLINE)
             if self.stop_event.is_set():return
-            self.capture=AudioCapture(device=self.c.get("device"),loopback=self.c["source_input"]=="Dźwięk komputera (WASAPI)")
-            self.capture.start();self.started=time.monotonic();self.report("Nasłuchuję… mów lub odtwórz dźwięk.")
-            if self.c.get("speed_profile",TURBO)==TURBO:
+            self.capture=AudioCapture(device=self.c.get("device"),loopback=self.c["source_input"]=="Dźwięk komputera (WASAPI)",buffer_frames=240 if continuous(self.c) else 60)
+            self.capture.start();self.started=time.monotonic();self.report("Tryb ciągły: nasłuchuję bez pauz." if continuous(self.c) else "Nasłuchuję… mów lub odtwórz dźwięk.")
+            if self.c.get("speed_profile",TURBO)!=CLASSIC:
                 self.run_fast(model);return
             seg=Segmenter(self.c["gain"],self.c["sensitivity"],self.c["silence"],self.c["segment"])
             last_epoch=self.epoch;last_meter=0
@@ -154,7 +156,7 @@ class LiveSession:
                 except Exception:translated="";error=True
                 if self.stop_event.is_set():return
                 # Pause at the worker before dispatch to avoid feeding the translated voice into recognition.
-                if cfg["read"] and translated and self.should_guard():self.pause()
+                if read_allowed(self.c,cfg) and translated and self.should_guard():self.pause()
                 self.emit(self.app.caption,text,translated,source,target,start-self.started,end-self.started,error)
                 if not cfg["read"] or not translated:self.report("Nasłuchuję…")
         except Exception as e:self.emit(self.app.session_error,("Offline: przygotuj wybrany model Whisper przyciskiem Przygotuj modele offline. " if self.c["translation_mode"]==OFFLINE and self.capture is None else "")+str(e))
@@ -164,7 +166,7 @@ class LiveSession:
 
 class LiveLingo:
     def __init__(self,root):
-        self.root=root;root.title("LiveLingo 1.3 • Windows Offline & Turbo");root.geometry("1050x735");root.minsize(820,570);rich_style(root)
+        self.root=root;root.title("LiveLingo 1.4 • Windows Offline & Ciągły");root.geometry("1050x735");root.minsize(820,570);rich_style(root)
         self.settings=Settings(ROOT/"settings.json",{"source":"en","target":"pl","auto":True,"read":True,"volume":.95,"font":24,"topmost":True,"show_original":True,"source_input":"Mikrofon","device_label":"Domyślny mikrofon","gain":2.5,"sensitivity":85,"model":"base","silence":.7,"segment":7,"translation_mode":ONLINE,"speed_profile":TURBO,"headphones":False,"speech_rate":225})
         self.bus=UiBus(root);self.speaker=Speaker(self.bus,self.tts_error);self.session=None;self.model=None;self.model_kind=None;self.model_lock=threading.Lock();self.asr_lock=threading.Lock();self.closing=False;self.overlay=None;self.rows=[];self.v={};self.devices=[];self.language_lock=threading.Lock();self.language_cache={};self.manual_busy=False;self.speaking=False
         self.translation=TranslationEngine();self.preparing=None
@@ -236,7 +238,7 @@ class LiveLingo:
         label("Mikrofon");self.device_combo=ttk.Combobox(p,textvariable=self.var("device_label",tk.StringVar),state="readonly");self.device_combo.pack(fill="x");ttk.Button(p,text="Odśwież urządzenia",command=self.refresh_devices).pack(fill="x",pady=4)
         label("Prędkość rozpoznawania")
         ttk.Combobox(p,textvariable=self.var("speed_profile",tk.StringVar),values=SPEEDS,state="readonly").pack(fill="x")
-        ttk.Label(p,text="Turbo: frazy do 2,4 s, krótka pauza i równoległe etapy. Model tiny jest najszybszy.",style="Muted.TLabel",wraplength=240).pack(anchor="w",pady=3)
+        ttk.Label(p,text="Ciągły: bez pauz w nasłuchu, bufor audio i kolejka lektora. Turbo: krótkie frazy. Model tiny jest najszybszy.",style="Muted.TLabel",wraplength=240).pack(anchor="w",pady=3)
         label("Model rozpoznawania mowy");ttk.Combobox(p,textvariable=self.var("model",tk.StringVar),values=["tiny","base","small"],state="readonly").pack(fill="x");ttk.Label(p,text="tiny = szybszy • base = zalecany • small = dokładniejszy (większe pobranie)",style="Muted.TLabel",wraplength=240).pack(anchor="w",pady=3)
         def slider(k,lo,hi,fmt):
             v=self.var(k,tk.DoubleVar);label_var=tk.StringVar(value=fmt(v.get()));ttk.Label(p,textvariable=label_var,style="Muted.TLabel").pack(anchor="w",pady=(8,0));ttk.Scale(p,from_=lo,to=hi,variable=v,command=lambda x:(label_var.set(fmt(float(x))),self.update_language())).pack(fill="x")
@@ -249,7 +251,7 @@ class LiveLingo:
         slider("volume",0,1,lambda x:f"Głośność: {round(x*100)}%")
         slider("speech_rate",140,260,lambda x:f"Tempo lektora: {round(x)} słów/min")
         ttk.Checkbutton(p,text="Słuchawki – ciągły nasłuch z mikrofonu",variable=self.var("headphones",tk.BooleanVar),command=self.update_language).pack(anchor="w")
-        ttk.Label(p,text="Tylko w słuchawkach: mikrofon nie powinien słyszeć lektora. Dźwięk komputera (WASAPI) nadal wymaga pauzy, gdy lektor jest włączony.",style="Muted.TLabel",wraplength=240).pack(anchor="w",pady=3)
+        ttk.Label(p,text="Ciągły + słuchawki = napisy i głos bez pauz. Bez słuchawek lub przy WASAPI tryb ciągły pokazuje tylko napisy (zapobiega echu). W pozostałych trybach lektor może wstrzymać nasłuch.",style="Muted.TLabel",wraplength=240).pack(anchor="w",pady=3)
         ttk.Checkbutton(p,text="Pokaż oryginał na napisach",variable=self.var("show_original",tk.BooleanVar),command=self.update_language).pack(anchor="w")
         ttk.Checkbutton(p,text="Napisy zawsze na wierzchu",variable=self.var("topmost",tk.BooleanVar),command=self.update_language).pack(anchor="w")
         slider("font",14,48,lambda x:f"Rozmiar napisów: {round(x)}")
@@ -324,7 +326,9 @@ class LiveLingo:
         if self.session:self.stop()
         c=self.config()
         if c["source"]==c["target"]:messagebox.showwarning("Języki","Wybierz dwa różne języki.");return
-        if c["source_input"]=="Dźwięk komputera (WASAPI)" and c["read"]:
+        if continuous(c) and c["read"] and not continuous_voice_allowed(c):
+            if not messagebox.askyesno("Tryb ciągły – napisy","Aby nie przerwać nasłuchu ani nie rozpoznawać własnego lektora, ta sesja będzie wyświetlała napisy bez automatycznego głosu. Aby czytać podczas nasłuchu, wybierz mikrofon i słuchawki. Kontynuować?"):return
+        if not continuous(c) and c["source_input"]=="Dźwięk komputera (WASAPI)" and c["read"]:
             if not messagebox.askyesno("Dźwięk komputera","Podczas czytania tłumaczenia nasłuch zostanie wstrzymany, aby lektor nie tłumaczył sam siebie. Część dźwięku źródłowego może zostać pominięta. Kontynuować?"):return
         if c["translation_mode"]==OFFLINE:
             try:self.translation.require(c["source"],c["target"],c["auto"])
@@ -335,7 +339,9 @@ class LiveLingo:
             if not messagebox.askyesno("Ciągły nasłuch","Używaj słuchawek, aby mikrofon nie słyszał lektora. W przeciwnym razie może tłumaczyć własny głos. Kontynuować?"):return
         self.update_language();self.session=LiveSession(self,c);self.start_btn.state(["disabled"]);self.mode_combo.configure(state="disabled");self.session.start()
     def stop(self):
-        if self.session:self.session.stop();self.session=None
+        if self.session:
+            s=self.session;s.stop();self.session=None
+            if continuous(s.c):self.speaker.cancel();self.speaking=False
         self.start_btn.state(["!disabled"]);
         if not self.preparing:self.mode_combo.configure(state="readonly")
         self.level["value"]=0;self.status.set("Zatrzymano nasłuch.")
@@ -371,7 +377,17 @@ class LiveLingo:
         else:offset=max((r["end"] for r in self.rows),default=-.2)+.2
         row={"start":max(0,start)+offset,"end":max(start+.2,end)+offset,"source":source,"target":target,"original":original,"translated":translated}
         self.rows.append(row);self.log.configure(state="normal");self.log.insert("end",time.strftime("%H:%M:%S")+"  "+source.upper()+" → "+target.upper()+"\n","time");self.log.insert("end",original+"\n");self.log.insert("end",(translated or "[Tłumaczenie niedostępne]")+"\n\n","translated");self.log.configure(state="disabled");self.log.see("end")
-        if translated and c["read"]:
+        if s is not None and continuous(s.c):
+            if translated and read_allowed(s.c,c):
+                def spoken():
+                    if self.session is s:
+                        s.queued_voice=max(0,s.queued_voice-1)
+                        self.status.set(f"Tryb ciągły • lektor w kolejce: {s.queued_voice}" if s.queued_voice else "Tryb ciągły • nasłuchuję")
+                if self.speaker.say(translated,target,c["volume"],rate=min(260,c["speech_rate"]+min(35,5*s.queued_voice)),done=spoken,ordered=True):
+                    s.queued_voice+=1;self.status.set(f"Tryb ciągły • lektor w kolejce: {s.queued_voice}")
+                else:self.status.set("Lektor nie nadąża. Tłumaczenie pozostaje w historii.")
+            elif not error:self.status.set("Tryb ciągły • napisy bez pauz")
+        elif translated and c["read"]:
             self.speaking=True
             if s and s.should_guard():s.pause()
             self.status.set("Czytam tłumaczenie…")

@@ -5,9 +5,21 @@ import threading
 
 TURBO="Turbo (mniejsze opóźnienie)"
 CLASSIC="Klasyczny (większy kontekst)"
-SPEEDS=(TURBO,CLASSIC)
+CONTINUOUS="Ciągły (płynna rozmowa)"
+SPEEDS=(TURBO,CLASSIC,CONTINUOUS)
+
+def continuous(cfg):
+    return cfg.get("speed_profile")==CONTINUOUS
+
+def continuous_voice_allowed(cfg):
+    return cfg.get("source_input")=="Mikrofon" and bool(cfg.get("headphones"))
+
+def read_allowed(session_cfg,live_cfg):
+    return bool(live_cfg.get("read")) and (not continuous(session_cfg) or continuous_voice_allowed(session_cfg))
 
 def phrase_limits(cfg):
+    if continuous(cfg):
+        return .35,2.4
     if cfg.get("speed_profile",TURBO)==TURBO:
         return min(float(cfg["silence"]),.35),min(float(cfg["segment"]),2.4)
     return float(cfg["silence"]),float(cfg["segment"])
@@ -15,6 +27,7 @@ def phrase_limits(cfg):
 def guard_voice(config):
     # WASAPI loopback captures the output itself. Only bypass for microphone +
     # explicit headphones option, never for computer audio.
+    if continuous(config):return False
     return not (config.get("source_input")=="Mikrofon" and config.get("headphones",False))
 
 class SpeechPipeline:

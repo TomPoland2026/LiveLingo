@@ -1,5 +1,7 @@
 package pl.livelingo.mobile;
 
+import java.util.ArrayDeque;
+
 /** One or two phrases in a single indivisible reading request. */
 final class SpeechSequence {
     final String text,language;
@@ -23,11 +25,18 @@ final class SpeechSequence {
     SpeechSequence withText(String value){return new SpeechSequence(value,language,automatic,conversation,next);}
     /** Preserve the second half of a reading group even when a newer group arrives. */
     static final class Queue {
-        private SpeechSequence waiting,continuation;
-        void offer(SpeechSequence item){waiting=item;}
-        SpeechSequence poll(){SpeechSequence p=continuation!=null?continuation:waiting;if(continuation==null)waiting=null;continuation=p==null?null:p.next;return p;}
-        boolean hasNext(){return waiting!=null||continuation!=null;}
-        void clear(){waiting=continuation=null;}
-        void removeAutomatic(){if(waiting!=null&&waiting.automatic)waiting=null;if(continuation!=null&&continuation.automatic)continuation=null;}
+        private final ArrayDeque<SpeechSequence> waiting=new ArrayDeque<>();
+        private SpeechSequence continuation;
+        void offer(SpeechSequence item){offer(item,false);}
+        boolean offer(SpeechSequence item,boolean ordered){
+            if(!ordered)waiting.clear();
+            if(waiting.size()>=24)return false;
+            waiting.addLast(item);return true;
+        }
+        SpeechSequence poll(){SpeechSequence p=continuation!=null?continuation:waiting.pollFirst();continuation=p==null?null:p.next;return p;}
+        boolean hasNext(){return !waiting.isEmpty()||continuation!=null;}
+        int pending(){return waiting.size()+(continuation==null?0:1);}
+        void clear(){waiting.clear();continuation=null;}
+        void removeAutomatic(){waiting.removeIf(p->p.automatic);if(continuation!=null&&continuation.automatic)continuation=null;}
     }
 }

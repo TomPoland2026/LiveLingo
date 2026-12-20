@@ -10,6 +10,7 @@ import time
 import unicodedata
 import webbrowser
 from collections import deque
+from voice_queue import VoiceQueue
 from pathlib import Path
 from tkinter import ttk
 import tkinter as tk
@@ -142,22 +143,21 @@ def translate(text,source,target,session=None):
 class Speaker:
     """Serial local speech synthesis; callbacks are dispatched on the UI event queue."""
     def __init__(self,bus,report):
-        self.bus=bus;self.report=report;self.jobs=queue.Queue();self.serial=0;self.closed=False;worker(self._run)
-    def say(self,text,lang="pl",volume=1.0,rate=175,done=None):
-        self.serial+=1
-        self.jobs.put((self.serial,str(text),lang,volume,rate,done))
+        self.bus=bus;self.report=report;self.jobs=VoiceQueue();self.closed=False;worker(self._run)
+    def say(self,text,lang="pl",volume=1.0,rate=175,done=None,ordered=False):
+        return self.jobs.put((str(text),lang,volume,rate,done),ordered)
     def cancel(self):
-        self.serial+=1
+        self.jobs.cancel()
         # A current SAPI utterance can finish; pending work is discarded.
     def close(self):
-        self.closed=True;self.cancel();self.jobs.put(None)
+        self.closed=True;self.jobs.close()
     def _run(self):
         engine=None
         while not self.closed:
             job=self.jobs.get()
             if job is None:break
-            serial,text,lang,volume,rate,done=job
-            if serial!=self.serial:continue
+            serial,(text,lang,volume,rate,done)=job
+            if not self.jobs.valid(serial):continue
             try:
                 if engine is None:
                     import pyttsx3
@@ -185,7 +185,7 @@ class Speaker:
             except Exception as e:
                 self.bus.post(self.report,"Synteza mowy niedostępna: "+str(e)[:160]);engine=None
             finally:
-                if done and serial==self.serial:self.bus.post(done)
+                if done and self.jobs.valid(serial):self.bus.post(lambda d=done,g=serial:d() if self.jobs.valid(g) else None)
 
 def list_microphones():
     try:
@@ -198,8 +198,8 @@ def list_microphones():
 
 class AudioCapture:
     """PCM 16k mono. System audio uses default WASAPI playback loopback on Windows."""
-    def __init__(self,device=None,loopback=False):
-        self.device=device;self.loopback=loopback;self.frames=queue.Queue(maxsize=60);self.stop_event=threading.Event();self.paused=threading.Event();self.error=None;self.thread=None
+    def __init__(self,device=None,loopback=False,buffer_frames=60):
+        self.device=device;self.loopback=loopback;self.frames=queue.Queue(maxsize=buffer_frames);self.dropped_frames=0;self.stop_event=threading.Event();self.paused=threading.Event();self.error=None;self.thread=None
     def start(self):
         self.thread=worker(self._run)
     def flush(self):
@@ -216,6 +216,7 @@ class AudioCapture:
         if self.paused.is_set() or self.stop_event.is_set():return
         try:self.frames.put_nowait((raw,time.monotonic()))
         except queue.Full:
+            self.dropped_frames+=1
             try:self.frames.get_nowait();self.frames.put_nowait((raw,time.monotonic()))
             except (queue.Empty,queue.Full):pass
     def _run(self):

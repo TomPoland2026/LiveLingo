@@ -1,3 +1,13 @@
+LIVE LINGO 1.4 – TRYB CIĄGŁY
+W ustawieniach dźwięku wybierz „Ciągły (płynna rozmowa)”. Model tiny jest najszybszy.
+Dźwięk płynie do osobnego bufora, rozpoznawanie oraz tłumaczenie pracują równolegle.
+Przy mikrofonie zaznacz słuchawki, aby lektor nie wstrzymywał nasłuchu.
+Lektor czyta tłumaczenia kolejno; w razie zaległości nieznacznie zwiększa tempo.
+Przy WASAPI albo mikrofonie bez słuchawek tryb ciągły pokazuje tylko napisy.
+Turbo i Klasyczny zachowały poprzednią ochronę przed echem.
+Przy przeciążeniu ograniczone kolejki mogą pominąć audio lub odczyt głosowy; aplikacja zgłasza problem.
+Opóźnienie zależy od szybkości urządzenia i silnika – nie oznacza tłumaczenia bez opóźnień.
+
 TURBO – SZYBSZY TŁUMACZ MOWY
 =============================
 Profil Turbo rozpoznaje maksymalnie 2,4-sekundowe fragmenty (przerwy ok. 0,3 s).
