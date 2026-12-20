@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 from local_models import LocalModels
+from ocr_dictionary import OCRDictionary
 from visual_core import Translator, Line
 from translation_memory import TranslationMemory
 from fast_translate import LiveTranslations
@@ -36,6 +37,20 @@ def main():
                     assert expected in value.casefold(),(text,value)
                     assert memory.lookup_many(source,target,[text])[text]==value
                     assert t.translate(text,cancel)==value
+                # Correct actual OCR-like mistakes before running both local model directions.
+                dictionary=OCRDictionary(custom_path=pathlib.Path(root)/"dictionary.json")
+                for source,target,raw,expected,corrected in [
+                    ("en","pl","0pen the cloor.","drzwi","Open the door."),
+                    ("pl","en","Otworz drzwi.","door","Otwórz drzwi."),
+                ]:
+                    t=Translator(source,target,offline=True,
+                                 local_batch_request=lambda keys,token:models.translate_many(source,target,keys,token,profile="turbo"),
+                                 ocr_corrector=lambda text:dictionary.correct(text,source))
+                    actual=dictionary.correct(raw,source)
+                    assert actual.casefold()==corrected.casefold(),actual
+                    rows,_=t.rows([Line(raw,(0,0,500,40))],cancel)
+                    assert not rows[0].error and expected in rows[0].translation.casefold(),rows
+                    print(f"OCR_DICT_REAL {source}->{target}: {raw} -> {actual} -> {rows[0].translation}",flush=True)
                 # Compare the same warmed model and same input using separate calls vs real batch.
                 corpus=["Open the door.","Close the window.","Save the game.","Choose a new language.",
                         "Continue to the next level.","Check your inventory.","Return to the city.","Press the button.",

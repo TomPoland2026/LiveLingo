@@ -193,13 +193,14 @@ def load_image(path):
 
 class Translator:
     """One bounded worker pool and in-memory translation cache, only sends text."""
-    def __init__(self,source,target,request=None,*,memory=None,offline=False,save=True,on_memory_error=None,local_request=None,local_batch_request=None,profile="balanced"):
+    def __init__(self,source,target,request=None,*,memory=None,offline=False,save=True,on_memory_error=None,local_request=None,local_batch_request=None,profile="balanced",ocr_corrector=None):
         self.source=source;self.target=target;self.request=request or self._online
         self.cache=OrderedDict();self.lock=threading.Lock()
         self.memory=memory;self.offline=offline;self.save=save;self.on_memory_error=on_memory_error
         self.memory_failed=False
         self.local_request=local_request;self.local_batch_request=local_batch_request if offline else None
         self.cache_only=offline and local_request is None and local_batch_request is None
+        self.ocr_corrector=ocr_corrector
         self.profile=profile;self.batch_size={"turbo":12,"balanced":8,"accurate":6}.get(profile,8)
     def _memory_error(self,error):
         with self.lock:
@@ -275,7 +276,14 @@ class Translator:
             except Exception as e:self._memory_error(e)
         with self.lock:self._cache_value(key,result)
         return result
+    def correct_source(self,text):
+        if not self.ocr_corrector or text.strip() in self.cached_many([text]):return text
+        return self.ocr_corrector(text)
     def prepare_lines(self,lines):
+        lines=list(lines)
+        if self.ocr_corrector:
+            known=self.cached_many([line.text for line in lines])
+            lines=[Line(self.ocr_corrector(line.text),line.box,line.lines) if line.text.strip() not in known else line for line in lines]
         if self.local_batch_request and self.profile=="accurate":
             return context_lines(lines,self.cached_many([line.text for line in lines]))
         return list(lines)

@@ -7,6 +7,7 @@ import tempfile
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from PIL import Image,ImageDraw,ImageFont
 from native_ocr import NativeEngine
+from ocr_dictionary import OCRDictionary
 from incremental_ocr import IncrementalOCR
 from visual_core import normalize_lines,render,Row,Translator
 from translation_memory import TranslationMemory
@@ -46,6 +47,15 @@ with NativeEngine("en") as engine:
     assert any(l["Tag"].startswith("en") for l in langs),langs
     test_image(engine,(1400,300),(80,40),"Open the inventory",48)
     test_image(engine,(5500,700),(3000,200),"Welcome to the city",120)
+    with tempfile.TemporaryDirectory() as test_dir:
+        dictionary=OCRDictionary(custom_path=Path(test_dir)/"dictionary.json")
+        image=Image.new("RGB",(1200,180),"white")
+        ImageDraw.Draw(image).text((50,40),"Welcorne to the rnenu",fill="black",font=ImageFont.truetype(str(fontpath),48))
+        lines=normalize_lines(engine.recognize(image)["lines"],image.size)
+        raw=" ".join(line.text for line in lines)
+        corrected=dictionary.correct(raw,"en")
+        print("WINDOWS OCR + DICTIONARY",raw,"->",corrected,flush=True)
+        assert "welcome" in corrected.casefold() and "menu" in corrected.casefold(),corrected
     # New OCR region: only a small portion changes, original other line remains.
     large=Image.new("RGB",(1280,720),"white");draw=ImageDraw.Draw(large)
     f=ImageFont.truetype(str(fontpath),38)

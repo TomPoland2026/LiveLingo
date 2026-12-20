@@ -217,7 +217,7 @@ def run_hover(cancel,control,mode,tags,translators,publish,*,dwell=.30,period=.8
                     if desired and desired["key"]==key and not desired["done"]:
                         d=desired;emit(rev,HoverResult(d["point"],d["crop"],d["monitor"],key[0],key[1],value,error));d["done"]=True
                 if point is None or now-since<dwell:
-                    cancel.wait(.04);continue
+                    cancel.wait(min(.04,period/4));continue
                 if now>=next_capture:
                     next_capture=now+period
                     bounds=monitor(point);crop=capture_bounds(point,bounds)
@@ -252,7 +252,9 @@ def run_hover(cancel,control,mode,tags,translators,publish,*,dwell=.30,period=.8
                         if line is None:
                             desired=None;emit(rev,None)
                         else:
-                            text=line.text.strip();source=direction_for(text,mode,translators);key=(source,text)
+                            text=line.text.strip();source=direction_for(text,mode,translators)
+                            if not direct_text:text=translators[source].correct_source(text)
+                            key=(source,text)
                             if not desired or desired["key"]!=key:
                                 desired={"key":key,"point":point,"crop":crop,"monitor":bounds,"done":False}
                                 tr=translators[source];cached=tr.cached_many([text])
@@ -263,7 +265,7 @@ def run_hover(cancel,control,mode,tags,translators,publish,*,dwell=.30,period=.8
                     key=desired["key"]
                     if key not in futures and len(futures)<2:
                         futures[key]=pool.submit(translators[key[0]].translate,key[1],active)
-                cancel.wait(.04)
+                cancel.wait(min(.04,period/4))
     finally:
         stopped.set()
         for f in futures.values():f.cancel()

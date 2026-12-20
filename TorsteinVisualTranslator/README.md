@@ -1,4 +1,4 @@
-# Torstein Visual Translator 1.9 Turbo AI — Windows (wersja testowa)
+# Torstein Visual Translator 2.0 Turbo AI — Windows (wersja testowa)
 
 Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyciu lokalnego Torstein OCR (Windows.Media.Ocr), tłumaczy go i umieszcza w obszarach wykrytych przez OCR.
 
@@ -8,6 +8,14 @@ Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyci
 2. Uruchom `START.bat`. Windows 10/11 x64. Jeśli nie masz Python 3.12 x64 z Tkinter, launcher zaproponuje instalację oficjalnego, podpisanego instalatora do profilu użytkownika. Pillow, Windows Capture i wymagane biblioteki (około 52 MB dodatkowego pobrania) są instalowane automatycznie z PyPI z weryfikacją skrótów. Nie wymaga instalacji Tesseracta ani uprawnień administratora.
 3. Domyślnie angielski → polski. Wybierz inny język, jeśli potrzebujesz. Program sam sprawdzi dostępność OCR przed tłumaczeniem. Gdy zabraknie modelu, wybierz **Tak** i potwierdź zgodę administratora w Windows (UAC). Instalator pobierze wyłącznie wymagane oficjalne składniki Basic i OCR przez Windows Update, bez zmieniania języka wyświetlania. W razie potrzeby program poprosi o restart. Przycisk **Języki OCR Windows** wyświetla teraz stan zainstalowanych modeli i umożliwia instalację wybranego. Polski OCR nie jest potrzebny, jeśli jedynie tłumaczysz na polski.
 4. Jeśli korzystasz z trybu online, przy pierwszym tłumaczeniu aplikacja pyta o zgodę na wysłanie odczytanych napisów do usługi Google Translate. OCR działa lokalnie; nie wysyła zdjęć ani zrzutów ekranu. Nie wpisuj danych poufnych w tłumaczonych obszarach.
+
+## Nowość 2.0 – lokalne słowniki OCR i skanowanie 0,1 s
+
+- Dołączono dwa lokalne słowniki częstotliwościowe: 50 tys. wpisów źródłowych dla EN i 50 tys. dla PL (46 727 i 49 667 użytecznych form po filtrowaniu). Nie wymagają pobierania ani dostępu do internetu. Źródło i warunki CC BY-SA 4.0: [dictionaries/NOTICE.md](dictionaries/NOTICE.md).
+- Domyślna opcja **Koryguj błędy OCR** poprawia prawdopodobne pomyłki wizualne, np. „Welcorne to the rnenu” → „Welcome to the menu”, „Otworz drzwi i wlacz dzwiek” → „Otwórz drzwi i włącz dźwięk”. Korekta jest konserwatywna: zachowuje poprawne słowa, liczby, adresy i rozpoznawane identyfikatory; nie może gwarantować poprawności wszystkich nazw i skrótów. Przy wątpliwościach wyłącz opcję.
+- **Słowniki OCR EN / PL** pozwalają definiować własne pary poprawek i usuwać je. Są zapisane lokalnie w `%LOCALAPPDATA%/TorsteinApps/TorsteinVisualTranslator/ocr_dictionary.json`. Korekta dotyczy nowych tekstów OCR, nie odczytu bezpośrednio z UI Automation; wcześniejsze dokładne wpisy w pamięci tłumaczenia pozostają nadrzędne.
+- Ustawienie **Skan co** domyślnie wynosi **0,1 s (100 ms)** dla szybkiego okna, kursora i nakładki na żywo. Pozostawiono wolniejsze warianty, które można wybrać na słabszym sprzęcie. Przetwarzana jest aktualna klatka, bez kolejki przestarzałych ujęć. Niezmienione napisy nadal wykorzystują pamięć. 100 ms to docelowa częstotliwość skanowania, nie gwarantowany czas zakończenia nowego OCR i tłumaczenia; zgodnościowy tryb przechwytywania ma minimum 1,5 s. Tryby ręczny i przypięty pozostają bez zmian.
+- Aby działać całkowicie offline, korzystaj z dotychczasowych pobranych modeli EN ↔ PL i opcji **Tylko offline**. Nie trzeba pobierać modeli ponownie.
 
 ## Nowość 1.9 – Turbo AI (offline i wydajność)
 

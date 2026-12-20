@@ -116,7 +116,8 @@ class LatestFrame:
 
 class WgcStream:
     name="Windows Graphics Capture"
-    def __init__(self,target):
+    def __init__(self,target,min_interval=.10):
+        self.min_interval=min_interval
         self.target=target;self.mailbox=LatestFrame();self.control=None;self.capture=None;self.last=0.0
     def start(self):
         from windows_capture import WindowsCapture
@@ -125,7 +126,7 @@ class WgcStream:
         @self.capture.event
         def on_frame_arrived(frame,capture_control):
             now=time.monotonic()
-            if now-self.last<.10:return
+            if now-self.last<self.min_interval:return
             self.last=now
             try:self.mailbox.publish(bgra_image(frame))
             except Exception as e:self.mailbox.finish(str(e));capture_control.stop()

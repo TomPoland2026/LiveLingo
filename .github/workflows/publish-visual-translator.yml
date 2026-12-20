@@ -1,7 +1,7 @@
 name: Torstein Visual Translator - Windows preview
 on:
   push:
-    branches: [torstein-visual-translator-preview-1.9]
+    branches: [torstein-visual-translator-preview-2.0]
   workflow_dispatch:
 permissions:
   contents: read
@@ -57,10 +57,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Publish tested preview separately from LiveLingo
-        working-directory: downloads
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          unzip -tq Torstein_Visual_Translator_1.9_Windows.zip
-          sha256sum Torstein_Visual_Translator_1.9_Windows.zip > SHA256SUMS-Visual-Translator.txt
-          gh release create torstein-visual-translator-v1.9-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "Torstein Visual Translator 1.9 Turbo AI — Windows (preview)" --notes "Turbo AI: lokalne tłumaczenie napisów EN ↔ PL partiami, trzy profile wydajności i kontekstu, opcjonalna CUDA z powrotem do CPU, przyrostowe OCR i odczyt dostępności pod kursorem. Modele i pamięć z 1.8 pozostają zgodne. Wszystkie dotychczasowe funkcje zachowane. LiveLingo i wcześniejsze wydania pozostają bez zmian." Torstein_Visual_Translator_1.9_Windows.zip SHA256SUMS-Visual-Translator.txt
+          mkdir -p downloads
+          zip -q -r downloads/Torstein_Visual_Translator_2.0_Windows.zip TorsteinVisualTranslator -x '*/__pycache__/*' '*.pyc' '*.sqlite*' '*/local_models/*'
+          cd downloads
+          unzip -tq Torstein_Visual_Translator_2.0_Windows.zip
+          sha256sum Torstein_Visual_Translator_2.0_Windows.zip > SHA256SUMS-Visual-Translator.txt
+          gh release create torstein-visual-translator-v2.0-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "Torstein Visual Translator 2.0 Turbo AI — Windows (preview)" --notes "Lokalne słowniki OCR EN i PL (2 × 50 tys. wpisów źródłowych), ostrożna korekta błędów odczytu, własne poprawki, domyślny docelowy interwał skanowania 100 ms. Zachowano tryby Turbo AI, lokalne modele, nakładki i pamięć. 100 ms nie oznacza gwarantowanego czasu tłumaczenia. LiveLingo i wcześniejsze wydania pozostają bez zmian." Torstein_Visual_Translator_2.0_Windows.zip SHA256SUMS-Visual-Translator.txt

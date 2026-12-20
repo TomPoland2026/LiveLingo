@@ -10,7 +10,7 @@ from steady_overlay import SteadyRows
 from incremental_ocr import IncrementalOCR
 from visual_core import Translator,normalize_lines,render
 
-def run_window(cancel,target,source,destination,ocr,style,publish,status,translator=None):
+def run_window(cancel,target,source,destination,ocr,style,publish,status,translator=None,period=.10):
     # Capture and OCR only hold the newest frame. No stale frame FIFO.
     recognized=LatestFrame()
     producer_stop=threading.Event()
@@ -27,8 +27,8 @@ def run_window(cancel,target,source,destination,ocr,style,publish,status,transla
             status("Szybkie OCR • przechwytywanie okna (zgodność): "+str(reason))
         try:
             try:
-                stream=WgcStream(target);stream.start()
-                status("Szybkie OCR • Windows Graphics Capture • Ctrl+Alt+F9: zatrzymaj")
+                stream=WgcStream(target,min_interval=max(.075,period-.025));stream.start()
+                status(f"Szybkie OCR • WGC • cel {period:.1f} s • Ctrl+Alt+F9: zatrzymaj")
             except Exception as e:fallback(e)
             last_digest=None;active_since=None;last_seq=-1;recheck=False;next_read=0.0
             incremental=IncrementalOCR(enabled=True)
@@ -39,7 +39,8 @@ def run_window(cancel,target,source,destination,ocr,style,publish,status,transla
                         active_since=None;capture_cancel.wait(.08);continue
                     now=time.monotonic()
                     if active_since is None:active_since=now
-                    if now<next_read:capture_cancel.wait(.03);continue
+                    if now<next_read:capture_cancel.wait(min(.03,max(.005,next_read-now)));continue
+                    next_read=now+period
                     try:seq,image=stream.get()
                     except Exception as e:
                         if not isinstance(stream,WgcStream):raise
@@ -49,10 +50,10 @@ def run_window(cancel,target,source,destination,ocr,style,publish,status,transla
                             fallback("WGC nie zwróciło klatki.");last_seq=-1;last_digest=None
                         capture_cancel.wait(.04);continue
                     if seq==last_seq and not recheck:
-                        capture_cancel.wait(.04);continue
+                        next_read=now+min(.025,period);capture_cancel.wait(min(.025,period));continue
                     digest=hashlib.blake2b(image.tobytes(),digest_size=12).digest()
                     if digest==last_digest and not recheck:
-                        last_seq=seq;next_read=now+.16;continue
+                        last_seq=seq;continue
                     # A second read of a static changed frame tolerates an isolated OCR miss.
                     try:match_bounds(bounds_candidates(target),image.size)
                     except RuntimeError:
@@ -61,7 +62,7 @@ def run_window(cancel,target,source,destination,ocr,style,publish,status,transla
                     lines=incremental.recognize(engine,image,force=followup)
                     if capture_cancel.is_set():break
                     recognized.publish((image,lines[:80],max(0,len(lines)-80)))
-                    next_read=time.monotonic()+(.14 if recheck else .06) if translator and translator.profile=="turbo" and translator.local_batch_request else time.monotonic()+(.22 if recheck else .10)
+                    # next_read was set before capture; do not add another delay after OCR.
         except Exception as e:
             if not capture_cancel.is_set():recognized.finish(str(e))
         finally:
