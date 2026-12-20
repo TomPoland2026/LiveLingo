@@ -1,0 +1,71 @@
+name: Probe EN-PL offline models
+on:
+  push:
+    branches: [torstein-visual-translator-preview-1.8]
+    paths: ['.github/workflows/probe-offline-models.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Pinned offline translation runtime
+        run: |
+          @'
+          ctranslate2==4.6.3 --hash=sha256:05ec48b44bb2f1e623e30acc57d34d22000d969e8998cae7762137231fae0d25
+          sentencepiece==0.2.1 --hash=sha256:4cdc7c36234fda305e85c32949c5211faaf8dd886096c7cea289ddc12a2d02de
+          PyYAML==6.0.2 --hash=sha256:7e7401d0de89a9a855c839bc697c079a4af81cf878373abd7dc625847d25cbd8
+          setuptools==80.9.0 --hash=sha256:062d34222ad13e0cc312a4c02d73f059e86a4acbfbdea8f8f76b28c99f306922
+          numpy==2.4.4 --hash=sha256:b5f0362dc928a6ecd9db58868fca5e48485205e3855957bdedea308f8672ea4a
+          '@ | Set-Content -Encoding ascii requirements.txt
+          python -m pip --isolated install --require-hashes --no-deps --only-binary=:all: -r requirements.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Download official model packages and test native inference
+        run: |
+          @'
+          import hashlib, json, pathlib, tempfile, urllib.request, zipfile, shutil
+          import ctranslate2, sentencepiece
+          for pair, text in [('en_pl','Good morning. Welcome to the game.'), ('pl_en','Dzień dobry. Otwórz drzwi.')]:
+              with tempfile.TemporaryDirectory() as d:
+                  root=pathlib.Path(d)
+                  pkg=root/'model.argosmodel'; digest=hashlib.sha256(); size=0
+                  with urllib.request.urlopen('https://argos-net.com/v1/translate-'+pair+'-1_9.argosmodel', timeout=60) as response, pkg.open('wb') as out:
+                      while True:
+                          data=response.read(1024*1024)
+                          if not data:break
+                          size+=len(data)
+                          if size>350*1024*1024:raise RuntimeError('Model archive too big')
+                          digest.update(data); out.write(data)
+                  print('MODEL_HASH',pair,digest.hexdigest(),size,flush=True)
+                  with zipfile.ZipFile(pkg) as archive:
+                      paths=archive.namelist()
+                      meta=[x for x in paths if x.endswith('/metadata.json') or x=='metadata.json']
+                      assert len(meta)==1, meta
+                      prefix=meta[0][:-len('metadata.json')]
+                      print('MODEL_METADATA',pair,archive.read(meta[0]).decode(),flush=True)
+                      files=[x for x in paths if x.startswith(prefix+'model/') and not x.endswith('/')]
+                      print('MODEL_FILES',pair,files,flush=True)
+                      chosen=files+[prefix+'sentencepiece.model']
+                      for name in chosen:
+                          rel=pathlib.PurePosixPath(name[len(prefix):])
+                          assert not rel.is_absolute() and '..' not in rel.parts and not any(':' in p or chr(92) in p for p in rel.parts)
+                          path=root.joinpath(*rel.parts);path.parent.mkdir(parents=True,exist_ok=True)
+                          assert archive.getinfo(name).file_size<300*1024*1024
+                          with archive.open(name) as src,path.open('wb') as dst:shutil.copyfileobj(src,dst)
+                  model=ctranslate2.Translator(str(root/'model'),device='cpu',compute_type='int8',intra_threads=2)
+                  sp=sentencepiece.SentencePieceProcessor(model_file=str(root/'sentencepiece.model'))
+                  result=sp.decode(model.translate_batch([sp.encode(text,out_type=str)],beam_size=2,replace_unknowns=True)[0].hypotheses[0])
+                  print('MODEL_TRANSLATED',pair,repr(result),flush=True)
+                  assert result and result.lower()!=text.lower()
+                  del model,sp
+          '@ | Set-Content -Encoding utf8 probe_models.py
+          python probe_models.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
