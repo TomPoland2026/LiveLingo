@@ -131,11 +131,12 @@ def load_image(path):
 
 class Translator:
     """One bounded worker pool and in-memory translation cache, only sends text."""
-    def __init__(self,source,target,request=None,*,memory=None,offline=False,save=True,on_memory_error=None):
+    def __init__(self,source,target,request=None,*,memory=None,offline=False,save=True,on_memory_error=None,local_request=None):
         self.source=source;self.target=target;self.request=request or self._online
         self.cache=OrderedDict();self.lock=threading.Lock()
         self.memory=memory;self.offline=offline;self.save=save;self.on_memory_error=on_memory_error
         self.memory_failed=False
+        self.local_request=local_request;self.cache_only=offline and local_request is None
     def _memory_error(self,error):
         with self.lock:
             first=not self.memory_failed
@@ -184,8 +185,8 @@ class Translator:
         key=text.strip()
         cached=self.cached_many([key])
         if key in cached:return cached[key]
-        if self.offline:raise RuntimeError("Brak tłumaczenia w pamięci (tryb offline).")
-        result=str(self.request(key)).strip()
+        if self.cache_only:raise RuntimeError("Brak tłumaczenia w pamięci lub modelu (tryb offline).")
+        result=str(self.local_request(key,cancel) if self.offline else self.request(key)).strip()
         if not result:raise ValueError("Pusta odpowiedź.")
         if cancel.is_set():raise InterruptedError("Anulowano.")
         if self.memory and self.save:
@@ -208,7 +209,7 @@ class Translator:
         for key in unique:
             if key.strip() in cached:values[key]=(cached[key.strip()],"")
         pending=[text for text in unique if text not in values]
-        if self.offline:
+        if self.cache_only:
             for key in pending:values[key]=("","Brak tłumaczenia w pamięci (tryb offline).")
             return snapshot(),skipped
         if pending:

@@ -1,4 +1,4 @@
-# Torstein Visual Translator 1.7 — Windows (wersja testowa)
+# Torstein Visual Translator 1.8 — Windows (wersja testowa)
 
 Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyciu lokalnego Torstein OCR (Windows.Media.Ocr), tłumaczy go i umieszcza w obszarach wykrytych przez OCR.
 
@@ -7,7 +7,19 @@ Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyci
 1. Rozpakuj cały ZIP w osobnym folderze.
 2. Uruchom `START.bat`. Windows 10/11 x64. Jeśli nie masz Python 3.12 x64 z Tkinter, launcher zaproponuje instalację oficjalnego, podpisanego instalatora do profilu użytkownika. Pillow, Windows Capture i wymagane biblioteki (około 52 MB dodatkowego pobrania) są instalowane automatycznie z PyPI z weryfikacją skrótów. Nie wymaga instalacji Tesseracta ani uprawnień administratora.
 3. Domyślnie angielski → polski. Wybierz inny język, jeśli potrzebujesz. Program sam sprawdzi dostępność OCR przed tłumaczeniem. Gdy zabraknie modelu, wybierz **Tak** i potwierdź zgodę administratora w Windows (UAC). Instalator pobierze wyłącznie wymagane oficjalne składniki Basic i OCR przez Windows Update, bez zmieniania języka wyświetlania. W razie potrzeby program poprosi o restart. Przycisk **Języki OCR Windows** wyświetla teraz stan zainstalowanych modeli i umożliwia instalację wybranego. Polski OCR nie jest potrzebny, jeśli jedynie tłumaczysz na polski.
-4. Przy pierwszym tłumaczeniu aplikacja pyta o zgodę na wysłanie odczytanych napisów do usługi Google Translate. OCR działa lokalnie; nie wysyła zdjęć ani zrzutów ekranu. Nie wpisuj danych poufnych w tłumaczonych obszarach.
+4. Jeśli korzystasz z trybu online, przy pierwszym tłumaczeniu aplikacja pyta o zgodę na wysłanie odczytanych napisów do usługi Google Translate. OCR działa lokalnie; nie wysyła zdjęć ani zrzutów ekranu. Nie wpisuj danych poufnych w tłumaczonych obszarach.
+
+## Nowość 1.8 – prawdziwe lokalne tłumaczenie EN ↔ PL
+
+1. Uruchom program i kliknij **Modele offline EN ↔ PL**. Potwierdź jednorazowe pobranie obu modeli (ok. 139 MB łącznie) i opcjonalnego silnika CPU (dodatkowe biblioteki). Nie potrzebujesz klucza API, konta ani GPU.
+2. Po pobraniu, weryfikacji SHA-256 i krótkim teście obu modeli program automatycznie zaznaczy **Tylko offline**. To ustawienie jest zapamiętywane. Możesz wtedy odłączyć Internet.
+3. Wybierz EN → PL lub PL → EN. Dotyczy wszystkich trybów: zdjęcia, PDF, ekran, stałe i ciągłe nakładki, szybkie okno oraz tryb pod kursorem. **Automatycznie** przy celu EN/PL wykorzystuje tę samą lekką heurystykę EN/PL co kursor; przy niejednoznacznym tekście zakłada drugi język. W razie pomyłki wybierz źródło ręcznie.
+4. Najpierw używana jest pamięć SQLite, czyli zapisane tłumaczenia i ręczne poprawki. Nowe napisy trafiają do modelu na procesorze, a przy włączonym zapisie wynik trafia też do pamięci.
+5. Odznacz **Tylko offline**, aby wrócić do wcześniejszego tłumaczenia online z pozostałymi językami. Jeśli wybrany język nie ma modelu lub model nie działa, offline korzysta wyłącznie z dostępnej pamięci; nie łączy się automatycznie z Internetem.
+
+Modele są przechowywane w folderze `%LOCALAPPDATA%\TorsteinApps\TorsteinVisualTranslator\local_models`. Po instalacji aplikacja nie pobiera ich ponownie. W razie uszkodzenia pliku zamknij aplikację, zmień nazwę folderu local_models i zainstaluj modele ponownie. Pliki pamięci i instalacja starszej wersji pozostają osobne. Pierwsze uruchomienie, instalacja modeli oraz brakujących pakietów OCR Windows wymagają Internetu; po ich instalacji całe tłumaczenie EN/PL działa lokalnie. Jakość modeli może różnić się od tłumacza online; krótkie słowa bez kontekstu i specjalistyczna terminologia mogą być niejednoznaczne.
+
+Źródła: [Argos Translate](https://github.com/argosopentech/argos-translate) ([katalog pakietów](https://github.com/argosopentech/argospm-index)), [ustalona kopia pakietów 1.9](https://huggingface.co/TiberiuCristianLeon/Argostranslate/tree/87d203bb2f327468181aded3cfe89b2c57c5df70), [CTranslate2](https://github.com/OpenNMT/CTranslate2), [SentencePiece](https://github.com/google/sentencepiece), [sacremoses](https://github.com/alvations/sacremoses), [subword-nmt](https://github.com/rsennrich/subword-nmt). Ustalona kopia pakietów jest pobierana oddzielnie, nie dołączamy wag modeli do ZIP-a. Tokenizacja wykorzystuje zależnie od modelu BPE lub SentencePiece; silnik nie instaluje PyTorch ani pełnego pakietu Argos. 
 
 ## Nowość 1.7 – tłumaczenie pod kursorem
 
@@ -15,7 +27,7 @@ Osobny program, niezależny od LiveLingo. Rozpoznaje tekst w obrazie przy użyci
 2. Kliknij **Tłumacz pod kursorem**. Program weryfikuje OCR dla wybranych języków. W trybie AUTO potrzebne są modele OCR angielski i polski; jeśli któregoś brakuje, aplikacja proponuje instalację z Windows Update.
 3. Panel zostanie zminimalizowany. Najedź na napis i przytrzymaj kursor przez około 0,3 s. Program rozpoznaje najbliższy wiersz w małym obszarze wokół kursora (do 720 × 160 pikseli), a wynik wyświetla w okienku obok. Przechwytywanie jest lokalne, okienko nie przechwytuje kliknięć i jest umieszczane poza skanowanym obszarem. Przy przesunięciu kursora stary wynik znika, a opóźnione odpowiedzi nie nadpisują nowego wyniku.
 4. Kierunek AUTO rozpoznaje język lokalnie na podstawie polskich znaków, słownictwa i końcówek oraz zapisanej pamięci. Przy niejednoznacznych słowach domyślnie wybiera EN → PL; w razie pomyłki wymuś kierunek. To lekka heurystyka, nie pełny detektor wszystkich języków.
-5. Pamięć SQLite i **Tylko offline** działają tak samo jak w innych trybach. Znany tekst jest pobierany bez sieci, a w trybie offline nieznany tekst wyświetla informację o braku wpisu.
+5. Pamięć SQLite i **Tylko offline** działają tak samo jak w innych trybach. Znany tekst jest pobierany bez sieci, a w trybie offline nieznany tekst jest tłumaczony przez zainstalowany model EN/PL; bez niego wyświetla informację o braku wpisu.
 6. **Ctrl+Alt+F9** kończy sesję, **Ctrl+Alt+F8** wymusza ponowne rozpoznanie (jeśli skróty dostępne). Przywrócenie panelu wstrzymuje skanowanie; kliknij Zatrzymaj lub ponownie zminimalizuj panel.
 
 Skanowanie nie jest natychmiastowe — czas zależy od OCR i usługi tłumaczenia; powtórne napisy z bazy nie czekają na sieć. Tryb kursora używa zrzutu pulpitu, więc chronione treści, niektóre gry i ekskluzywny pełny ekran mogą nie działać. Dla gier zalecany tryb okna bez ramek. Bardzo długie wiersze wychodzące poza skanowany obszar mogą być odczytane częściowo. Wszystkie wcześniejsze tryby pozostają dostępne.
@@ -24,7 +36,7 @@ Skanowanie nie jest natychmiastowe — czas zależy od OCR i usługi tłumaczeni
 
 - **Zapamiętuj tłumaczenia** jest domyślnie włączone. Udane tłumaczenia są zapisywane lokalnie w SQLite, także przy tłumaczeniu obrazów, PDF, nakładki stałej, ciągłej i szybkiego okna. Nie zapisujemy obrazów ani źródeł zrzutu. Baza pozostaje po zamknięciu programu, ponownym uruchomieniu komputera i rozpakowaniu kolejnej wersji: `%LOCALAPPDATA%\TorsteinApps\TorsteinVisualTranslator\translation_memory.sqlite3`.
 - Gdy OCR ponownie odczyta ten sam tekst dla tej samej pary języków, program od razu korzysta z bazy zamiast usługi sieciowej. AUTO ma oddzielną pamięć od jawnie wybranych języków. Dopasowanie jest dokładne (po usunięciu skrajnych spacji), nie zgaduje podobnych tekstów. OCR nadal wymaga czasu; drobna zmiana tekstu może wymagać nowego tłumaczenia.
-- **Tylko offline** nie wysyła zapytań do usługi tłumaczeń. Nieznane wiersze pozostają oryginalne. To nie jest pobierany model tłumaczenia: nowe teksty wymagają trybu online. Pierwsza instalacja aplikacji i brakującego OCR mogą wymagać Internetu.
+- **Tylko offline** nie wysyła zapytań do usługi tłumaczeń. Od wersji 1.8 po zainstalowaniu modeli EN/PL nowe wiersze tej pary są tłumaczone lokalnie. Bez modelu lub dla pozostałych języków działa dotychczasowy tryb pamięci. Pierwsza instalacja aplikacji i brakującego OCR mogą wymagać Internetu.
 - **Pamięć / historia** pozwala przeglądać z paginacją, szukać w oryginałach i tłumaczeniach, filtrować pary języków, poprawiać pojedyncze wpisy, usuwać zaznaczone lub całą bazę. Zarządzanie dostępne po zatrzymaniu tłumaczenia. Poprawki obowiązują w kolejnych sesjach.
 - **Eksport JSON** zapisuje kopię wszystkich wpisów, a **Import JSON** scala ją bez nadpisywania istniejących wpisów/korekt. Import przyjmuje poprawny eksport do 50 MB i 100 000 wpisów. Przełączniki są zapamiętywane. Odznaczenie zapamiętywania wyłącza zapis nowych wyników, ale odczyt bazy nadal działa.
 - Baza oraz eksport zawierają zwykły tekst, nie są szyfrowane przez aplikację. Nie tłumacz poufnych obszarów z włączonym zapisem. Możesz wyłączyć zapamiętywanie i usunąć zapisane wpisy.

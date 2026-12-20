@@ -1,7 +1,7 @@
 name: Torstein Visual Translator - Windows preview
 on:
   push:
-    branches: [torstein-visual-translator-preview-1.7]
+    branches: [torstein-visual-translator-preview-1.8]
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,6 +34,10 @@ jobs:
       - name: Core tests
         working-directory: TorsteinVisualTranslator
         run: python -m unittest discover -s tests -v
+      - name: Real offline EN-PL models and no-network inference
+        timeout-minutes: 8
+        working-directory: TorsteinVisualTranslator
+        run: python tests/local_integration.py
       - name: Real Windows OCR layout and PDF
         working-directory: TorsteinVisualTranslator
         run: python tests/native_integration.py
@@ -57,6 +61,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          unzip -tq Torstein_Visual_Translator_1.7_Windows.zip
-          sha256sum Torstein_Visual_Translator_1.7_Windows.zip > SHA256SUMS-Visual-Translator.txt
-          gh release create torstein-visual-translator-v1.7-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "Torstein Visual Translator 1.7 — Windows (preview)" --notes "Nowy tryb tłumaczenia pod kursorem, automatyczny kierunek EN/PL oraz dwa ręczne kierunki, lokalna pamięć SQLite dla znanych napisów i tryb offline. Szybki tryb WGC i pozostałe funkcje zachowane. Wszystkie wcześniejsze funkcje zachowane. LiveLingo i dotychczasowe wydania pozostają bez zmian." Torstein_Visual_Translator_1.7_Windows.zip SHA256SUMS-Visual-Translator.txt
+          unzip -tq Torstein_Visual_Translator_1.8_Windows.zip
+          sha256sum Torstein_Visual_Translator_1.8_Windows.zip > SHA256SUMS-Visual-Translator.txt
+          gh release create torstein-visual-translator-v1.8-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "Torstein Visual Translator 1.8 — Windows (preview)" --notes "Dwa lokalne modele tłumaczenia EN ↔ PL działające na CPU; jednorazowe pobranie z kontrolą SHA-256, tłumaczenie nowych napisów bez Internetu, zachowana pamięć SQLite, tryb pod kursorem i wszystkie dotychczasowe funkcje. LiveLingo i wcześniejsze wydania pozostają bez zmian." Torstein_Visual_Translator_1.8_Windows.zip SHA256SUMS-Visual-Translator.txt

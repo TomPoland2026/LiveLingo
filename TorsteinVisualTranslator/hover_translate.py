@@ -237,7 +237,7 @@ def run_hover(cancel,control,mode,tags,translators,publish,*,dwell=.30,period=.8
                             if not desired or desired["key"]!=key:
                                 desired={"key":key,"point":point,"crop":crop,"monitor":bounds,"done":False}
                                 tr=translators[source];cached=tr.cached_many([text])
-                                if text in cached or tr.offline:
+                                if text in cached or tr.cache_only:
                                     result=HoverResult(point,crop,bounds,source,text,cached.get(text,""),"" if text in cached else "Brak tłumaczenia w pamięci (offline).")
                                     emit(rev,result);desired["done"]=True
                 if desired and not desired["done"] and control.current(rev):

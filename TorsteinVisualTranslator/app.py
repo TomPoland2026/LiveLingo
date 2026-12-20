@@ -21,6 +21,7 @@ from fast_capture import list_windows,target_exists,target_active,activate,bound
 from fast_window import run_window
 from translation_memory import TranslationMemory
 from memory_ui import HistoryDialog
+from local_models import LocalModels,MODELS
 from hover_translate import AUTO as HOVER_AUTO,EN_PL as HOVER_EN_PL,PL_EN as HOVER_PL_EN,HoverControl,HoverResult,run_hover,get_cursor,tooltip_bounds
 from visual_core import LANGUAGES,Line,Row,Translator,normalize_lines,render,load_image
 
@@ -81,7 +82,7 @@ class Preview(ttk.Frame):
 
 class App:
     def __init__(self,root,memory_path=None):
-        self.root=root;self.root.title("Torstein Visual Translator 1.7");self.root.geometry("1180x790");self.root.minsize(890,660)
+        self.root=root;self.root.title("Torstein Visual Translator 1.8");self.root.geometry("1180x790");self.root.minsize(890,660)
         self.root.configure(bg=BG);self.root.protocol("WM_DELETE_WINDOW",self.close)
         self.events=queue.Queue();self.job=None;self.thread=None;self.live=False;self.region=None;self.overlay=None;self.overlay_canvas=None;self.overlay_photo=None;self.overlay_item=None;self.overlay_digest=None;self.capture_stable=False;self.overlay_hwnd=None;self.pin_requests=None;self.hotkeys=None;self.fast_target=None;self.fast_rect=None;self.fast_visible=False
         self.original=None;self.result=None;self.source_name="obraz";self.input_path=None;self.consent=False;self.installing=False;self.closing=False;self.selection=None;self.controls=[];self.pending_auto=False;self.load_serial=0
@@ -95,7 +96,9 @@ class App:
             if self.memory:self.memory.close()
             self.memory=None
         self.save_memory=tk.BooleanVar(value=save_pref);self.offline_mode=tk.BooleanVar(value=offline_pref)
+        self.models=LocalModels(Path(memory_path).parent/"local_models" if memory_path else None)
         self.memory_notice=tk.StringVar(value=self.memory_problem or "Pamięć lokalna • zapis na tym komputerze")
+        self.local_notice=tk.StringVar(value=self.model_status())
         self.build();self.root.after(25,self.dispatch);self.root.bind("<Map>",self.on_map,add="+")
     def build(self):
         st=ttk.Style(self.root);st.theme_use("clam")
@@ -178,6 +181,9 @@ class App:
             c=ttk.Checkbutton(memory_tools,text=label,variable=var,command=self.save_preferences)
             c.pack(side="left",padx=(0,12));self.controls.append((c,"normal"))
         ttk.Label(memory_tools,textvariable=self.memory_notice,style="Muted.TLabel",wraplength=365).pack(side="left",fill="x",expand=True)
+        local_tools=ttk.Frame(outer);local_tools.pack(fill="x",pady=(0,6))
+        self.local_button=button(local_tools,"Modele offline EN ↔ PL",self.install_local_models,True)
+        ttk.Label(local_tools,textvariable=self.local_notice,style="Muted.TLabel",wraplength=600).pack(side="left",fill="x",expand=True)
         previews=ttk.Panedwindow(outer,orient="horizontal");previews.pack(fill="both",expand=True)
         self.left=Preview(previews,"ORYGINAŁ");self.right=Preview(previews,"TŁUMACZENIE W OBRAZIE")
         previews.add(self.left,weight=1);previews.add(self.right,weight=1)
@@ -197,7 +203,27 @@ class App:
         if self.history_dialog and self.history_dialog.window.winfo_exists():
             self.history_dialog.window.lift();return
         self.history_dialog=HistoryDialog(self.root,self.memory)
+    def model_status(self):
+        count=sum(self.models.available(pair) for pair in MODELS)
+        if self.offline_mode.get():
+            return ("OFFLINE • lokalne modele EN ↔ PL gotowe" if count==2 else
+                    f"OFFLINE • {count}/2 modeli • nieznane teksty bez modelu pozostają oryginalne")
+        return ("ONLINE • modele lokalne gotowe – zaznacz Tylko offline" if count==2 else
+                "Zainstaluj jednorazowo modele EN ↔ PL (~139 MB + silnik).")
+    def install_local_models(self):
+        if self.job:return
+        if all(self.models.available(pair) for pair in MODELS):
+            self.offline_mode.set(True);self.save_preferences()
+            self.msg("Aktywowano lokalne tłumaczenie EN ↔ PL. Internet nie jest potrzebny.");return
+        if not messagebox.askyesno("Modele offline", "Pobrać dwa modele Argos EN ↔ PL (ok. 139 MB) i biblioteki silnika CPU? Instalacja jest jednorazowa, do lokalnego folderu użytkownika. Nie wysyła napisów ani obrazów. Potem można tłumaczyć nowe teksty bez internetu.", parent=self.root):return
+        def run(token):
+            self.models.install(token,lambda message:self.post(self.msg,message))
+        def ready():
+            self.offline_mode.set(True);self.save_preferences()
+            self.msg("Modele EN ↔ PL zainstalowane i sprawdzone. Tłumaczenie offline aktywne.")
+        self.launch_job(run,"Przygotowuję lokalne modele…",ready)
     def save_preferences(self):
+        self.local_notice.set(self.model_status())
         if not self.memory:return
         try:
             self.memory.set_preference("save",self.save_memory.get())
@@ -205,7 +231,9 @@ class App:
         except Exception as e:self.memory_notice.set("Nie zapisano ustawień: "+str(e))
     def new_translator(self,source,target):
         # Snapshot Tk variables on the GUI thread before starting any worker.
-        return Translator(source,target,memory=self.memory,offline=self.offline_mode.get(),save=self.save_memory.get(),
+        offline=self.offline_mode.get()
+        local_request=(lambda text,cancel:self.models.translate(source,target,text,cancel)) if offline and self.models.supports(source,target) else None
+        return Translator(source,target,memory=self.memory,offline=offline,local_request=local_request,save=self.save_memory.get(),
                           on_memory_error=lambda error:self.post(self.memory_notice.set,"Błąd pamięci • "+error))
     def msg(self,text):self.status.set(text)
     def set_busy(self,yes):
@@ -323,7 +351,7 @@ class App:
         if self.job is not token:return
         was_live=self.live;self.live=False
         pending=self.pending_auto;self.pending_auto=False
-        self.release_pin();self.drop_overlay();self.job=None;self.installing=False;self.set_busy(False)
+        self.release_pin();self.drop_overlay();self.job=None;self.installing=False;self.set_busy(False);self.local_notice.set(self.model_status())
         if was_live or self.root.state()=="iconic":self.root.deiconify()
         if token.is_set():self.msg("Zatrzymano.")
         elif error:self.msg(error);messagebox.showwarning("Torstein Visual Translator",error,parent=self.root)
@@ -404,7 +432,7 @@ class App:
         if not self.live or self.root.state()!="iconic":self.left.set(img);self.right.set(result.image)
         errs=sum(bool(row.error) for row in result.rows)
         translated=sum(not row.error and row.translation!=row.line.text for row in result.rows)
-        self.msg(("OFFLINE • " if self.offline_mode.get() else "")+("Tłumaczenie w toku • " if partial else "")+f"OCR: {len(result.rows)} wierszy • przetłumaczono {translated}"+((f" • brak w pamięci: {errs} (oryginał zachowany)" if self.offline_mode.get() else f" • błędy: {errs} (oryginał zachowany)") if errs else "")+(f" • pominięto {result.skipped} – wybierz mniejszy obszar" if result.skipped else ""))
+        self.msg(("OFFLINE • " if self.offline_mode.get() else "")+("Tłumaczenie w toku • " if partial else "")+f"OCR: {len(result.rows)} wierszy • przetłumaczono {translated}"+((f" • bez tłumaczenia: {errs} (oryginał zachowany)" if self.offline_mode.get() else f" • błędy: {errs} (oryginał zachowany)") if errs else "")+(f" • pominięto {result.skipped} – wybierz mniejszy obszar" if result.skipped else ""))
     def change_opacity(self,*args):
         value=int(self.opacity.get());self.opacity_label.configure(text=f"{value}%")
         if self.overlay:
@@ -741,7 +769,7 @@ class App:
     def publish_pin(self,token,img,result):
         if self.job is not token or token.is_set() or self.pin_requests is None:return
         if result.overlay.getchannel("A").getbbox() is None:
-            self.pin_failed(token,"Brak tłumaczeń w pamięci lub brak nowych napisów." if self.offline_mode.get() else "Brak nowych przetłumaczonych napisów.")
+            self.pin_failed(token,"Brak przetłumaczonych napisów (offline)." if self.offline_mode.get() else "Brak nowych przetłumaczonych napisów.")
             return
         self.overlay_result(token,img,result)
         self.progress.stop()

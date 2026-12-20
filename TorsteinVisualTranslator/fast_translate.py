@@ -24,7 +24,7 @@ class LiveTranslations:
                 self.values[text]=cached[text.strip()]
                 self.errors.pop(text,None)
                 if len(self.values)>1500:self.values.popitem(last=False)
-            elif self.translator.offline:
+            elif self.translator.cache_only:
                 self.errors[text]=("Brak tłumaczenia w pamięci (tryb offline).",float("inf"))
     def poll(self):
         now=time.monotonic()
@@ -39,7 +39,7 @@ class LiveTranslations:
         active=list(dict.fromkeys(l.text for l in self.lines))
         for text in active:
             if len(self.futures)>=self.max_pending or self.cancel.is_set():break
-            if self.translator.offline or text in self.values or text in self.futures:continue
+            if self.translator.cache_only or text in self.values or text in self.futures:continue
             if text in self.errors and self.errors[text][1]>now:continue
             self.errors.pop(text,None)
             self.futures[text]=self.pool.submit(self.translator.translate,text,self.cancel)
