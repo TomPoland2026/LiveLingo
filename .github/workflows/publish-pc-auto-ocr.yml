@@ -1,0 +1,48 @@
+name: LiveLingo Windows Auto OCR verification and release
+on:
+  push:
+    branches: [windows-auto-ocr-1.1.1]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/publish-pc-auto-ocr.yml'
+      - 'downloads/LiveLingo_Windows_1.1.1_Auto_OCR.zip'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Test in a clean environment
+        working-directory: windows
+        run: |
+          python -m venv .ocr-test
+          .\.ocr-test\Scripts\python.exe -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.ocr-test\Scripts\python.exe tests/ocr_integration.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the ZIP and publish preview only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd downloads
+          unzip -tq LiveLingo_Windows_1.1.1_Auto_OCR.zip
+          sha256sum LiveLingo_Windows_1.1.1_Auto_OCR.zip > SHA256SUMS-1.1.1.txt
+          gh release create v1.1.1-windows-ocr-preview --target "$GITHUB_SHA" --prerelease --latest=false --title "LiveLingo Windows 1.1.1 – automatyczne OCR (preview)" --notes "Automatyczne pobranie lokalnego silnika Tesseract i modelu językowego przy pierwszym użyciu OCR; bez osobnego instalatora. Weryfikacja OCR na Windows i testy regresji. Dotychczasowy stabilny release i Android pozostają bez zmian. Wypakuj ZIP, uruchom START.bat, wybierz Tłumaczenie napisów → Ekran (OCR), zaznacz obszar. Wymaga Internetu do pierwszego pobrania i tłumaczenia online." LiveLingo_Windows_1.1.1_Auto_OCR.zip SHA256SUMS-1.1.1.txt

@@ -1,23 +1,20 @@
 """Optional tools; no changes to the speech engine, history or configuration."""
 from __future__ import annotations
-import os, re, shutil, subprocess, sys, threading, time, tempfile
+import os, threading, tempfile
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from common import BG, FG, MUTED, ACCENT, LANGUAGES, translate, http_session, worker, Speaker
 from subtitle_files import translate_document, read_subtitle
+import ocr_runtime
 
 OCR_CODES={'en':'eng','pl':'pol','de':'deu','es':'spa','fr':'fra','it':'ita','pt':'por','uk':'ukr','ru':'rus','cs':'ces','sk':'slk','nl':'nld','sv':'swe','da':'dan','no':'nor','fi':'fin','tr':'tur','ja':'jpn','zh':'chi_sim','ko':'kor','ar':'ara'}
 OPTIONS=[f"{label} ({key})" for key,label in LANGUAGES.items()]
 def code(s):return s.rsplit('(',1)[-1].rstrip(')') if '(' in s else 'auto'
-def tesseract_path():
-    for candidate in [shutil.which("tesseract"),str(Path(os.environ.get("ProgramFiles",r"C:\Program Files"))/"Tesseract-OCR"/"tesseract.exe"),str(Path(os.environ.get("LOCALAPPDATA",""))/"Programs"/"Tesseract-OCR"/"tesseract.exe")]:
-        if candidate and Path(candidate).is_file():return candidate
-    return None
 
 class SubtitleTools:
     def __init__(self, app):
-        self.app=app;self.root=app.root;self.window=None;self.overlay=None;self.job=None;self.region=None;self.region_scale=(1.,1.);self.selected_file=None;self.shutting=False;self.speaker=None
+        self.app=app;self.root=app.root;self.window=None;self.overlay=None;self.job=None;self.region=None;self.region_scale=(1.,1.);self.selected_file=None;self.shutting=False;self.speaker=None;self.setup_consent=False
     def show(self):
         if self.window and self.window.winfo_exists():self.window.deiconify();self.window.lift();return
         w=self.window=tk.Toplevel(self.root);w.title("LiveLingo • Tłumaczenie napisów");w.geometry("700x610");w.minsize(580,510);w.protocol("WM_DELETE_WINDOW",self.close)
@@ -38,7 +35,7 @@ class SubtitleTools:
         self.read=tk.BooleanVar(value=False);self.interval=tk.DoubleVar(value=1.0);ttk.Checkbutton(ocr,text="Czytaj tłumaczenie",variable=self.read).pack(anchor="w",pady=6)
         ttk.Label(ocr,text="Odstęp między skanami (sekundy)").pack(anchor="w");ttk.Spinbox(ocr,from_=.5,to=3,increment=.5,textvariable=self.interval,width=8).pack(anchor="w")
         ttk.Button(ocr,text="Rozpocznij OCR",style="Accent.TButton",command=self.start_ocr).pack(fill="x",pady=8)
-        ttk.Label(ocr,text="OCR wymaga Tesseract i Pillow. Instalacja: SETUP_OCR.bat oraz Tesseract z oficjalnej instrukcji (patrz PRZECZYTAJ).",style="Muted.TLabel",wraplength=550).pack(anchor="w")
+        ttk.Label(ocr,text="Pierwsze użycie: LiveLingo automatycznie pobierze silnik OCR i wybrany model języka. Bez osobnej instalacji Tesseract.",style="Muted.TLabel",wraplength=550).pack(anchor="w")
         self.file_label=tk.StringVar(value="Nie wybrano pliku");ttk.Label(file,textvariable=self.file_label,wraplength=550).pack(anchor="w")
         ttk.Button(file,text="Otwórz SRT / VTT / ASS / SSA / TXT",command=self.pick_file).pack(fill="x",pady=8)
         ttk.Button(file,text="Przetłumacz i zapisz kopię",style="Accent.TButton",command=self.start_file).pack(fill="x",pady=6)
@@ -50,10 +47,50 @@ class SubtitleTools:
     def msg(self,t):
         if self.window and self.window.winfo_exists():self.status.set(t)
     def post(self,fn,*args):self.app.bus.post(fn,*args)
+    def _ocr_language(self):
+        return OCR_CODES.get(code(self.src.get()),self.ocr_lang.get())
+    def prepare_ocr(self,language,callback):
+        """Install optional OCR components asynchronously, then resume the action."""
+        try:
+            if ocr_runtime.ready(language):return True
+        except Exception as e:
+            self.msg("OCR: "+str(e));return False
+        if not self.setup_consent:
+            if not messagebox.askyesno("Przygotowanie OCR",
+                "LiveLingo pobierze silnik Tesseract i potrzebny model językowy (ok. 30–40 MB przy pierwszym użyciu). "
+                "Instalacja lokalna, bez administratora. Potrzebny jest Internet. Czy kontynuować?",
+                parent=self.window):
+                self.msg("Konfigurację OCR można uruchomić ponownie.");return False
+            self.setup_consent=True
+        token=self.job=threading.Event()
+        self.progress.configure(mode="indeterminate");self.progress.start(12)
+        self.msg("Przygotowywanie OCR…")
+        def run():
+            try:
+                ocr_runtime.ensure(language,token,lambda message:self.post(self._setup_status,token,message))
+            except Exception as e:
+                self.post(self._setup_done,token,False,str(e),callback)
+            else:
+                self.post(self._setup_done,token,True,"OCR gotowy.",callback)
+        worker(run)
+        return False
+    def _setup_status(self,token,message):
+        if self.job is token and not token.is_set():self.msg(message)
+    def _setup_done(self,token,success,message,callback):
+        if self.job is not token:return
+        self.job=None
+        if not self.window or not self.window.winfo_exists():return
+        self.progress.stop();self.progress.configure(mode="determinate",value=0)
+        if token.is_set():
+            self.msg("Konfigurację OCR anulowano.");return
+        self.msg(message if success else "OCR: "+message)
+        if success:callback()
+        else:messagebox.showerror("Nie udało się przygotować OCR",message,parent=self.window)
     def select_region(self):
         if self.busy():return
+        if not self.prepare_ocr(self._ocr_language(),self.select_region):return
         try:from PIL import ImageGrab,ImageTk
-        except ImportError:messagebox.showerror("OCR","Uruchom SETUP_OCR.bat i ponownie otwórz LiveLingo.",parent=self.window);return
+        except ImportError as e:messagebox.showerror("OCR",str(e),parent=self.window);return
         self.window.withdraw();self.root.iconify()
         def choose():
             try:
@@ -110,28 +147,23 @@ class SubtitleTools:
         if self.busy():return
         if self.app.session or self.app.speaking:messagebox.showwarning("OCR","Najpierw zatrzymaj tłumaczenie mowy.",parent=self.window);return
         if not self.region:messagebox.showwarning("OCR","Zaznacz obszar ekranu.",parent=self.window);return
-        exe=tesseract_path()
-        if not exe:messagebox.showerror("OCR","Nie znaleziono Tesseract. Zainstaluj go zgodnie z instrukcją.",parent=self.window);return
+        language=self._ocr_language()
+        if not self.prepare_ocr(language,self.start_ocr):return
         try:
-            from PIL import ImageGrab, ImageOps
-            src,dst=code(self.src.get()),code(self.dst.get());language=OCR_CODES.get(src,self.ocr_lang.get());interval=max(.5,min(3,float(self.interval.get())));read=self.read.get();region=self.region
+            from PIL import ImageOps
+            src,dst=code(self.src.get()),code(self.dst.get());interval=max(.5,min(3,float(self.interval.get())));read=self.read.get();region=self.region
         except Exception as e:messagebox.showerror("OCR",str(e),parent=self.window);return
         token=self.job=threading.Event();self.make_overlay();self.window.withdraw();self.root.iconify();self.speaker=Speaker(self.app.bus,lambda err:self.msg(str(err))) if read else None
         def run():
             last="";cache={};blank=0
             try:
-                flags=getattr(subprocess,"CREATE_NO_WINDOW",0)
-                with http_session() as session:
+                with ocr_runtime.OcrEngine(language) as engine, http_session() as session:
                     while not token.is_set():
                         img=self.capture_image(token,region)
                         if img is None:break
                         img=ImageOps.autocontrast(img.convert("L"))
                         if img.height<160:img=img.resize((img.width*2,img.height*2))
-                        import io
-                        buf=io.BytesIO();img.save(buf,format="PNG")
-                        p=subprocess.run([exe,"stdin","stdout","-l",language,"--psm","6"],input=buf.getvalue(),capture_output=True,timeout=12,creationflags=flags)
-                        if p.returncode:raise RuntimeError(p.stderr.decode("utf-8","replace")[:350])
-                        raw=" ".join(p.stdout.decode("utf-8","replace").split())
+                        raw=" ".join(engine.recognize(img).split())
                         if not raw:
                             blank+=1
                             if blank>=3 and last:self.post(self.update_caption,token,"",False);last=""

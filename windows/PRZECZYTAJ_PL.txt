@@ -1,4 +1,4 @@
-LIVELINGO — Windows 1.0
+LIVELINGO — Windows 1.1.1 (Auto OCR)
 ======================
 
 Wymagania: Windows 10/11 x64, mikrofon lub urządzenie odtwarzające audio,
@@ -70,13 +70,23 @@ To wersja 1.0 do sprawdzenia na Twoim sprzęcie, nie pojedynczy plik EXE.
 
 Źródła aplikacji są w ZIP. Testy: python tests/test_core.py.
 
-NOWE NARZĘDZIA NAPISÓW (Windows 1.1-subtitles, test)
+NARZĘDZIA NAPISÓW (Windows 1.1.1 Auto OCR, wersja testowa)
 - W głównym oknie: Tłumaczenie napisów. Dotychczasowy ekran mowy pozostaje.
 - Pliki: wybierz SRT/VTT/ASS/SSA/TXT, języki, nazwę nowej kopii. Wymaga Internetu;
   tekst trafia do istniejącej usługi tłumaczeń, obraz/dźwięk nie jest wysyłany.
-- OCR: uruchom START.bat raz, potem SETUP_OCR.bat (Pillow).
-  Zainstaluj Tesseract OCR dla Windows wg https://tesseract-ocr.github.io/tessdoc/Installation.html
-  z pakietami językowymi; program wykrywa ścieżkę standardową lub PATH.
+- OCR: uruchom START.bat → Tłumaczenie napisów → Ekran (OCR).
+  Wybierz język źródłowy, kliknij Zaznacz obszar ekranu i zaakceptuj jednorazowe
+  pobranie potrzebnych bibliotek Tesseract (tesserocr) i Pillow oraz modelu OCR.
+  Nie instaluj osobno Tesseract ani nie zmieniaj PATH; nie potrzebujesz administratora.
+  Po pobraniu aplikacja automatycznie wróci do zaznaczania obrazu. Kolejne użycie
+  tego samego języka nie wymaga pobierania. Przy zmianie języka pobierze się tylko
+  brakujący model. Modele przechowywane są w %LOCALAPPDATA%\TorsteinApps\LiveLingo\ocr\tessdata.
   Zaznacz obszar na głównym monitorze, uruchom OCR. Przesuń nakładkę poza
   zaznaczony obszar, jeśli zasłania tekst. Gry z ochroną przechwytywania mogą nie działać.
   OCR działa lokalnie; rozpoznany tekst tłumaczony jest online.
+  SETUP_OCR.bat jest opcjonalny: można nim przygotować angielski model wcześniej.
+  W razie przerwania pobierania spróbuj ponownie. Podczas instalowania bibliotek
+  anulowanie kończy się po zakończeniu bieżącej instalacji, aby nie uszkodzić środowiska.
+  Biblioteki i modele są pobierane z przypiętych wersji, z kontrolą sum.
+  Tesseract i modele: Apache-2.0; tesserocr: MIT; Pillow: HPND.
+  Źródła: https://pypi.org/project/tesserocr/ ; https://github.com/tesseract-ocr/tessdata_fast

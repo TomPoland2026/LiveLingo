@@ -1,12 +1,14 @@
 @echo off
 setlocal
+cd /d "%~dp0"
 set "PY=%LOCALAPPDATA%\TorsteinApps\LiveLingo\venv\Scripts\python.exe"
 if not exist "%PY%" (
-  echo Najpierw uruchom START.bat, aby zainstalowac srodowisko.
+  echo Najpierw uruchom START.bat. OCR przygotuje sie automatycznie w aplikacji.
   pause
   exit /b 1
 )
-"%PY%" -m pip install "Pillow>=10,<13"
-if errorlevel 1 (echo Nie udalo sie zainstalowac Pillow.& pause&exit /b 1)
-echo Gotowe. Tesseract nalezy zainstalowac osobno wedlug PRZECZYTAJ_PL.txt.
+echo Opcjonalne przygotowanie OCR: pobieranie silnika i modelu angielskiego.
+"%PY%" ocr_runtime.py eng
+if errorlevel 1 (echo Nie udalo sie przygotowac OCR. Ponow probe w aplikacji.& pause&exit /b 1)
+echo OCR gotowy. Nie trzeba instalowac Tesseract osobno.
 pause
